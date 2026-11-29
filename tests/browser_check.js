@@ -36,18 +36,19 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   ok(ths.includes('Created') && ths.includes('Weekly') && ths.includes('Monthly'), 'Created / Weekly / Monthly columns');
   ok(DD.cfg.yearly > 0 ? ths.includes('Yearly') : !ths.includes('Yearly'), 'Yearly column only when yearly > 0 (' + DD.cfg.yearly + ')');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main td.cr')].some(t => / days$/.test(t.textContent))), 'Created cell shows age in days');
-  await sel('f-show', 'nyd'); s = await st();
   const nydN = DD.rows.filter(r => r.status === 'NOT YET DUE').length;
-  ok(s.rows === nydN && s.rows > 0, 'Show: Not yet due (' + s.rows + ' = ' + nydN + ')');
+  ok(nydN > 0 && DD.rows.filter(r => r.status === 'NOT YET DUE').every(r => !/not yet due/i.test(r.gsum || '')),
+    'NOT YET DUE rows do not repeat that in the Issues summary');
+  ok(await g.evaluate(() => [...document.querySelectorAll('#f-show option')].every(o => o.value !== 'nyd' && o.textContent !== 'Not yet due')),
+    'Issue dropdown has no Not yet due option');
+  await sel('f-status', 'NOT YET DUE'); s = await st();
+  ok(s.rows === nydN && s.rows > 0 && s.due === nydN, 'status filter NOT YET DUE (' + s.rows + ')');
+  ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].every(tr => /NOT YET DUE/.test((tr.querySelector('td[class*="s-"]') || {}).textContent || ''))), 'status filter NOT YET DUE: every visible row has that status');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.det')].every(tr => /full on/.test(tr.textContent))), 'not yet due rows show "full on <date>"');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody td')].some(t => /so far \(target \d+\)/.test(t.textContent))), 'building-up cells show "x/y so far (target z)"');
   await shot('not_yet_due_filter');
   await g.click('#f-reset'); await sleep(50);
-  await sel('f-status', 'NOT YET DUE'); s = await st();
-  ok(s.rows === nydN && s.rows > 0 && s.due === nydN, 'status filter NOT YET DUE (' + s.rows + ')');
-  ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].every(tr => /NOT YET DUE/.test((tr.querySelector('td[class*="s-"]') || {}).textContent || ''))), 'status filter NOT YET DUE: every visible row has that status');
-  await g.click('#f-reset'); await sleep(50);
-  // A NON-COMPLIANT young server still has not_yet_due / Building-up text; Issue and Status must not list it
+  // A NON-COMPLIANT young server still has not_yet_due / Building-up text; Status must not list it
   const srcNyd = DD.rows.find(r => r.status === 'NOT YET DUE' && r.not_yet_due);
   ok(!!srcNyd, 'fixture source: a NOT YET DUE row with Building-up text');
   if (srcNyd) {
@@ -65,13 +66,9 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     g2.on('pageerror', e => errs.push('fixture: ' + e.message));
     await g2.setViewport({width: 1500, height: 1000});
     await g2.goto('file://' + tmp, {waitUntil: 'load'});
-    await g2.select('#f-show', 'nyd');
     const idsOf = page => page.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].map(tr => String((tr.children[3] || {}).innerText || '')));
-    let ids = await idsOf(g2);
-    ok(ids.some(t => t.includes(srcNyd.identifier)) && !ids.some(t => t.includes('young-missing-pg')),
-      'Issue nyd excludes NON-COMPLIANT young server (' + ids.join(' | ') + ')');
-    await g2.select('#f-show', ''); await g2.select('#f-status', 'NOT YET DUE');
-    ids = await idsOf(g2);
+    await g2.select('#f-status', 'NOT YET DUE');
+    const ids = await idsOf(g2);
     ok(ids.some(t => t.includes(srcNyd.identifier)) && !ids.some(t => t.includes('young-missing-pg')),
       'Status NOT YET DUE excludes NON-COMPLIANT young server');
     await g2.close();
@@ -95,7 +92,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   ok(s.rows === DD.rows.filter(r => r.warnings).length, 'Show: Retention warnings');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main .warn:not([class*="yl-"])')].every(w => /retention doesn't match/.test(w.textContent))), 'yellow retention warning text');
   await g.click('#f-reset'); await sleep(50);
-  await sel('f-show', 'nyd'); await csvGo('#f-csv');
+  await sel('f-status', 'NOT YET DUE'); await csvGo('#f-csv');
   const ncsv = await g.evaluate(() => window.__csv[window.__csv.length - 1]).then(t => t.replace(/^\ufeff/, '').trim().split('\r\n').map((l, i) => i ? l : l.replace(/"/g, '')));
   ok(/,not_yet_due,/.test(ncsv[0]) && /,created_utc,age_days,/.test(ncsv[0]) && /,weekly_found,weekly_expected,weekly_target,weekly_missing,weekly_full_on,/.test(ncsv[0]) && (DD.cfg.yearly > 0) === /,yearly_status,/.test(ncsv[0]), 'filtered csv: created / age / not_yet_due, yearly only when on');
   await g.click('#f-reset'); await sleep(50);

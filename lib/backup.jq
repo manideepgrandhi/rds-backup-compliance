@@ -308,7 +308,7 @@ def ccell($c): if $c.st == "N/A" then {t: "N/A", n: 0, m: ""} elif $c.st == "UNK
   else {t: (if ($c.target // $c.need) > $c.need then "\($c.have)/\($c.need) so far (target \($c.target))" else "\($c.have)/\($c.need)" end),
         n: (($c.missing // []) | length),
         m: ([ ($c.missing // [])[] | if $c.dfmt == "month" then mlabel else dshort end ] | join(", "))} end;
-# gsum: one short summary of a row's problems (failed schedules, unreadable, warnings, not yet due) joined with " · ".
+# gsum: one short summary of a row's problems (failed schedules, unreadable, warnings) joined with " · ".
 def gsum: . as $r
   | [ (["daily","weekly","monthly","yearly"][] as $k | $r[$k] | select(.st == "FAIL")
         | if ((.missing // []) | length) > 0 then "\($k) \(.missing | length) missing"
@@ -318,8 +318,7 @@ def gsum: . as $r
       (if $r.warnings != "" then "retention warning" else empty end),
       (if ($r.retention_mismatch // "") != "" then "retention mismatch" else empty end),
       (if ($r.excess // "") != "" then "excess backups" else empty end),
-      (if ($r.over_retention // "") != "" then "holds more than retention" else empty end),
-      (if $r.not_yet_due != "" then "not yet due" else empty end) ] | join(" · ");
+      (if ($r.over_retention // "") != "" then "holds more than retention" else empty end) ] | join(" · ");
 # ------------------------------------------------------------------ compliance exceptions (v1.6.0)
 # $ARGS.named.exc = [null] or absent: feature off; [[entries]]: compliance_exceptions.conf entries (validated by the script).
 # An unexpired entry for the scope makes the server compliant (actual_status keeps the evaluated one); expires = last valid
