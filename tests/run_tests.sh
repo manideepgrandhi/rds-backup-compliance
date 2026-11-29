@@ -183,6 +183,26 @@ chk "html: no empty region (ap-south-1)" bash -c "! grep -qE 'ap-south-1' '$HTML
 chk "html: no region names above the tabs" bash -c "! sed -n '1,/class=\"tabs\"/p' '$HTML' | grep -qE '(us|eu|ap|ca)-[a-z]+-[0-9]'"
 chk "html: account in title" grep -qE '<title>RDS backup compliance - (prod-core \(111111111111\)|111111111111)</title>' "$HTML"
 chk "html: no </script> breakout in data" bash -c "test \"\$(grep -c '</script>' '$HTML')\" -eq 2"
+# Gaps/Issues summary must not repeat Status for NOT YET DUE servers; due dates stay in not_yet_due
+gsum_ok() { python3 - "$1" <<'PY'
+import json, sys
+html = open(sys.argv[1], encoding="utf-8").read()
+start = '<script id="data" type="application/json">'
+i = html.find(start)
+assert i >= 0, "no page data"
+j = html.find("</script>", i)
+rows = json.loads(html[i + len(start):j])["rows"]
+nyd = [r for r in rows if r.get("status") == "NOT YET DUE"]
+assert nyd, "no NOT YET DUE rows"
+g = {r["identifier"]: r.get("gsum") or "" for r in nyd}
+assert g.get("fresh-pg") == "retention mismatch", g
+assert g.get("new-aurora-pg16") == "retention mismatch · holds more than retention", g
+assert all("not yet due" not in (r.get("gsum") or "").lower() for r in rows), g
+assert all("full on" in (r.get("not_yet_due") or "") for r in nyd)
+assert "ISSUES = ['nyd'" not in html and "nyd: 'Not yet due'" not in html
+PY
+}
+chk "html: NOT YET DUE is not repeated in the Issues summary" gsum_ok "$HTML"
 jqt filesjson '.regions | map(.region) == ["ca-central-1", "us-east-1", "us-west-2"]' "$JSON"
 # orphaned manual snapshots
 OCSV="$(ls "$OUT"/o/*_orphaned_snapshots.csv 2>/dev/null | head -1)"
@@ -975,7 +995,7 @@ if git -C "$HERE/.." rev-parse -q --verify 'v1.7.2^{commit}' >/dev/null 2>&1; th
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$V172/rds_backup_compliance_report.sh" --config "$OUT/base_172.conf" "$@" -F "$fmt" >"$o.old" 2>/dev/null
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$SCRIPT" --config "$BASECONF" "${extra[@]}" "$@" -F "$fmt" >"$o.new" 2>/dev/null
         # 1.8.1 writes its tool version into json/html; after rewriting it to 1.7.2 the rest must match.
-        # HTML layout (viewport, filters, Status width) can change; the embedded row data must still match.
+        # HTML layout (viewport, filters, Status width) can change; the embedded row data must still match (gsum is excluded: it no longer repeats not yet due).
         sed 's/1\.8\.1/1.7.2/g' "$o.new" >"$o.newnorm"
         if [[ "$fmt" == html ]]; then
             chk "schedule mode HTML data identical to v1.7.2: $name" python3 -c 'import json,re,sys
@@ -983,7 +1003,11 @@ def data(p):
     t=open(p,encoding="utf-8").read()
     m=re.search("<script id=\"data\" type=\"application/json\">(.*?)</script>", t, re.S)
     if not m: sys.exit("no data script in "+p)
-    return json.loads(m.group(1))
+    d=json.loads(m.group(1))
+    # gsum is the Gaps/Issues one-liner; it no longer repeats "not yet due" (Status already says that)
+    for r in d.get("rows") or []:
+        r.pop("gsum", None)
+    return d
 if data(sys.argv[1])!=data(sys.argv[2]): sys.exit("embedded HTML data differs")
 ' "$o.old" "$o.newnorm"
         else
