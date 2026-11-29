@@ -2,6 +2,12 @@
 
 Plain-English features for each published release. The What's new page is built from this file.
 
+## 1.8.2
+
+Released 29 Nov 2026 (IST).
+
+- The Issues summary and the Issue filter no longer repeat "not yet due" for servers whose status is already NOT YET DUE. Status, the Building up dates in the row detail, and the CSV `not_yet_due` column are unchanged
+
 ## 1.8.1
 
 Released 28 Nov 2026 (IST).
