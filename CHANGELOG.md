@@ -2,6 +2,10 @@
 
 Plain-English features for each published release. The What's new page is built from this file.
 
+## Unreleased
+
+- In the HTML report, `COMPLIANT (EXCEPTION)` and the actual status now wrap inside the Status cell, so they no longer run into the Gaps column on a narrow window. Ordinary statuses stay on one line. The Status column is a little wider when an exceptions file is in use.
+
 ## 1.8.4
 
 Released 30 Nov 2026 (IST).
