@@ -1,4 +1,3 @@
-# local compliance exceptions (v1.6.0 / v1.2.0); the .example file is tracked
-compliance_exceptions.conf
-# rds_backup_compliance_report.conf is tracked on purpose (v1.7.1): it is the one settings file and ships in the zip
+# rds_backup_compliance_report.conf and compliance_exceptions.conf are tracked on purpose:
+# they ship in the zip. The exceptions file is comments-only (no exception is active) until you uncomment a line.
 whats-new/dist/

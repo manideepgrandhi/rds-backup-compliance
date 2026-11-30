@@ -294,7 +294,7 @@ The real file also has a short `##` note above each setting. Notes always sit on
 | `aws-timeout` / `max-attempts` | `30` / `5` | AWS CLI timeout (seconds) and retries |
 | `mail-timeout` | `60` | Seconds the mail command may take |
 | `fail-on-noncompliant` / `save-data` | `no` / `no` | Exit 5 on NON-COMPLIANT / also write `--save-data` files |
-| `exceptions` | empty | Exceptions file; empty = `compliance_exceptions.conf` next to the script, if present |
+| `exceptions` | empty | Exceptions file; empty = `compliance_exceptions.conf` next to the script (shipped; comments only = off) |
 
 `weekly-window-days` now follows `weekly-retention-days`: with the shipped 30/30 nothing changes, but if you set `weekly-retention-days=35` the weekly window becomes 35 days too (set `weekly-window-days=30` to keep the old window).
 
@@ -336,11 +336,11 @@ Where the files go (fake account numbers; walk-through in [EXAMPLES.md](EXAMPLES
 rds-backup-compliance/                       <- the folder that holds the script
   rds_backup_compliance_report.sh
   rds_backup_compliance_report.conf          <- every setting + account names (required, shipped)
-  compliance_exceptions.conf                 <- exceptions (optional), auto-loaded
+  compliance_exceptions.conf                 <- exceptions (shipped; comments only = off), auto-loaded
   lib/
 ```
 
-The script folder is the real folder of the script (symlinks resolved), not the folder you run it from. `compliance_exceptions.conf` stays in `.gitignore`; the settings file is tracked.
+The script folder is the real folder of the script (symlinks resolved), not the folder you run it from. Both the settings file and `compliance_exceptions.conf` are tracked and ship in the zip.
 
 ## Report retention: `keep-reports` (v1.7.1)
 
@@ -381,7 +381,7 @@ Approved exceptions for servers you know are non-compliant (decommission planned
 111111111111 | reports-pg         | patch,backup | 2027-03-31 | Vendor-pinned version | INC-77
 ```
 
-* **File:** `--exceptions FILE` (config `exceptions=FILE`). The default (loaded automatically; check it with `--check-config`) is `compliance_exceptions.conf` next to the script, if present. With no file the feature is off and the reports are exactly as before. Start from [compliance_exceptions.conf.example](compliance_exceptions.conf.example). The real file is in `.gitignore`.
+* **File:** `--exceptions FILE` (config `exceptions=FILE`). The default (loaded automatically; check it with `--check-config`) is [compliance_exceptions.conf](compliance_exceptions.conf) next to the script. The shipped file has one commented example, so no exception is active: comments only (or no file) means the feature is off and the reports are exactly as before. Uncomment or add a line to apply an exception.
 * **Format:** all five fields are required. account_id is 12 digits. The identifier is exact and case-insensitive, with no wildcards and no region. scope is `patch`, `backup` or `patch,backup`. expires is a mandatory `YYYY-MM-DD` (UTC) and is the last day the exception applies. `#` comments and blank lines are ignored.
 * **Validation:** strict. A missing field, a bad account, scope or date, or a duplicate account + identifier for the same scope stops the run (exit 1) with `file:line`.
 * **Matched, not expired:** shown as **Compliant (exception)** and counted as compliant in every %. The evaluated status is kept in `actual_status`. Flags: **expiring soon** (14 days or less) and **no longer needed** (the server is compliant anyway).

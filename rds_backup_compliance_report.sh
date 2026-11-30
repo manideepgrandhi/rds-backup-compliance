@@ -139,8 +139,8 @@ Compliance:
       --fail-on-noncompliant  Exit 5 when a NON-COMPLIANT resource is found                             [$(yn "$FAIL_ON_NC")]
       --exceptions FILE     Compliance exceptions (v1.6.0): lines "account_id | identifier | scope | expires | reason";
                             listed servers (scope backup) show COMPLIANT (EXCEPTION) and count as compliant until the
-                            expiry date. Empty = compliance_exceptions.conf next to the script, if present (none = off).
-                            Any malformed line stops the run. See compliance_exceptions.conf.example
+                            expiry date. Empty = compliance_exceptions.conf next to the script (shipped; comments only = off).
+                            Any malformed line stops the run. Uncomment or add a line in that file to apply one.
  Advanced (rarely changed):
       --weekly auto|N       Weekly points expected: auto = every scheduled weekday in the
                             weekly-window-days window (4 or 5); N = the last N scheduled days           [$WEEKLY]
@@ -454,8 +454,8 @@ cfg_json() {
 # exc_trim VAR: trim leading and trailing whitespace of the named variable in place.
 exc_trim() { local -n _v="$1"; _v="${_v#"${_v%%[![:space:]]*}"}"; _v="${_v%"${_v##*[![:space:]]}"}"; }
 # load_exceptions: read and validate the exceptions file (--exceptions, else compliance_exceptions.conf
-# next to the script; no file = feature off). Sets EXC_JSON (entries as JSON, or null) and EXC_PATH.
-load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file) or a JSON array of entries; EXC_PATH = the file used
+# next to the script; no file, or comments only, = feature off). Sets EXC_JSON (entries as JSON, or null) and EXC_PATH.
+load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments only) or a JSON array of entries; EXC_PATH = the file used
     local f="$EXC_FILE" line n=0 acct id scope exp reason s y m d dim k tsv=""
     local -a sc=()
     local -A seen=()
@@ -496,6 +496,12 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file) or a JSON arr
         tsv+="$n"$'\t'"$acct"$'\t'"$id"$'\t'"$scope"$'\t'"$exp"$'\t'"$reason"$'\n'
     done <"$f"
     EXC_PATH="$f"
+    # Comments and blanks only (or a shipped file with the example still commented): feature off,
+    # same reports as with no file. EXC_PATH is kept so --check-config can show the file was found.
+    if [[ -z "$tsv" ]]; then
+        EXC_JSON="null"
+        return 0
+    fi
     # tab-separated lines -> JSON array [{line, account, identifier, scopes, expires, reason}]
     EXC_JSON="$(printf '%s' "$tsv" | jq -Rcs 'split("\n") | map(select(. != "") | split("\t")
         | {line: (.[0] | tonumber), account: .[1], identifier: .[2], scopes: (.[3] | split(",")), expires: .[4], reason: (.[5:] | join(" "))})' | tr -d '\r')" \
@@ -551,7 +557,10 @@ check_config() {
     if (( ${#ACCOUNT_NAMES[@]} )); then for a in $(printf '%s\n' "${!ACCOUNT_NAMES[@]}" | sort); do printf '  %s = %s\n' "$a" "${ACCOUNT_NAMES[$a]}"; done
     else echo "  none (IAM account alias, else the number, is shown)"; fi
     today="$(date -u +%F)"; [[ "${RDS_BCR_EXC_NOW:-}" =~ ^[0-9]+$ ]] && today="$(date -u -d "@$RDS_BCR_EXC_NOW" +%F)"
-    echo; if [[ "$EXC_JSON" == null ]]; then echo "Exceptions: none"
+    echo
+    if [[ "$EXC_JSON" == null ]]; then
+        if [[ -n "$EXC_PATH" ]]; then echo "Exceptions: none (file has no active entries)"
+        else echo "Exceptions: none"; fi
     else
         echo "Exceptions ($(jqv -r 'length' <<<"$EXC_JSON")); today is $today UTC:"
         jqv -r --arg today "$today" '.[] | "  line \(.line): \(.account) \(.identifier) scope=\(.scopes | join(",")) expires \(.expires)"

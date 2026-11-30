@@ -61,14 +61,14 @@ sed -i 's/^profile=.*/profile=prod/; s/^all-regions=.*/all-regions=no/; s/^regio
 rds-backup-compliance.zip: OK
 EXAMPLES.md
 README.md
-compliance_exceptions.conf.example
+compliance_exceptions.conf
 lib
 rds_backup_compliance_report.conf
 rds_backup_compliance_report.sh
 
 $ ./rds_backup_compliance_report.sh --check-config
 Config file:     /home/dba/rds-backup-compliance/rds_backup_compliance_report.conf (next to the script)
-Exceptions file: none (no exceptions in effect)
+Exceptions file: /home/dba/rds-backup-compliance/compliance_exceptions.conf (auto-loaded from the script folder)
 Script folder:   /home/dba/rds-backup-compliance
 
 Settings in effect (name, value, source: conf = the config file above, CLI = command line):
@@ -87,7 +87,7 @@ Account names (2):
   111111111111 = prod-payments
   222222222222 = nonprod-shared
 
-Exceptions: none
+Exceptions: none (file has no active entries)
 
 E-mail: off (alert-email is empty)
 
@@ -379,9 +379,9 @@ Add `alert-email` (example 6) so someone hears about exit 5 without reading the 
 
 ### 10. Exceptions file: where it goes and how to check it
 
-`compliance_exceptions.conf` next to the script is loaded automatically. Elsewhere, point to it with `--exceptions FILE` (or `exceptions=FILE` in the conf). Each line has 5 fields: `account_id | identifier | scope | expires | reason`.
+`compliance_exceptions.conf` next to the script is loaded automatically (the shipped file has one commented example, so no exception is active). Elsewhere, point to it with `--exceptions FILE` (or `exceptions=FILE` in the conf). Each line has 5 fields: `account_id | identifier | scope | expires | reason`.
 ```bash
-grep -v '^[0-9]' compliance_exceptions.conf.example > compliance_exceptions.conf      # keep the notes, drop the sample lines
+# Uncomment the example in compliance_exceptions.conf, or add your own line:
 echo '111111111111 | legacy-mysql | backup | 2027-03-31 | Decommission in Q1, CHG-2001 (owner: dba-team)' >> compliance_exceptions.conf
 ./rds_backup_compliance_report.sh --check-config | grep -E '^Exceptions|^  line |^OK'
 ./rds_backup_compliance_report.sh -F text -o '' 2>/dev/null | grep -E '^(Compliance|Resources)|^prod-payments.*legacy-mysql' | cut -f1-3,10
@@ -389,7 +389,7 @@ echo '111111111111 | legacy-mysql | backup | 2027-03-31 | Decommission in Q1, CH
 ```text
 Exceptions file: /home/dba/rds-backup-compliance/compliance_exceptions.conf (auto-loaded from the script folder)
 Exceptions (1); today is 2026-11-18 UTC:
-  line 22: 111111111111 legacy-mysql scope=backup expires 2027-03-31 - Decommission in Q1, CHG-2001 (owner: dba-team)
+  line 25: 111111111111 legacy-mysql scope=backup expires 2027-03-31 - Decommission in Q1, CHG-2001 (owner: dba-team)
 OK: configuration is valid (no AWS calls made)
 
 Compliance: 50% (2 of 4), 2 not yet due not counted
@@ -399,7 +399,7 @@ prod-payments (111111111111)	us-east-1	legacy-mysql	COMPLIANT (EXCEPTION)
 A bad line stops the run with `file:line` (exit 1):
 ```text
 $ echo '111111111111 | reports-pg | backup | 31-03-2027 | bad date' >> compliance_exceptions.conf; ./rds_backup_compliance_report.sh --check-config; echo "exit $?"
-2026-11-18 07:54:07 [ERROR] Exceptions /home/dba/rds-backup-compliance/compliance_exceptions.conf:23: expires must be a date YYYY-MM-DD (got '31-03-2027'); an expiry date is mandatory
+2026-11-18 07:54:07 [ERROR] Exceptions /home/dba/rds-backup-compliance/compliance_exceptions.conf:26: expires must be a date YYYY-MM-DD (got '31-03-2027'); an expiry date is mandatory
 exit 1
 ```
 The file kept somewhere else:
@@ -407,7 +407,7 @@ The file kept somewhere else:
 $ ./rds_backup_compliance_report.sh --exceptions ~/configs/compliance_exceptions.conf --check-config | grep -E '^Exceptions|^  line '
 Exceptions file: /home/dba/configs/compliance_exceptions.conf (--exceptions)
 Exceptions (1); today is 2026-11-18 UTC:
-  line 22: 111111111111 legacy-mysql scope=backup expires 2027-03-31 - Decommission in Q1, CHG-2001 (owner: dba-team)
+  line 25: 111111111111 legacy-mysql scope=backup expires 2027-03-31 - Decommission in Q1, CHG-2001 (owner: dba-team)
 ```
 
 ### 11. `check-mode=counts`: count backups instead of checking dates (v1.8.0)
@@ -755,26 +755,23 @@ rds_backup_compliance_report.sh v1.7.2 · jumpbox-01 · 2026-11-18 01:10:13 UTC
 
 ## Exceptions (v1.6.0)
 
-Approved exceptions for servers you know are non-compliant. Same shared file as rds-patch-compliance and rds-compliance-report. Matched, unexpired entries (scope `backup` or `patch,backup`) show as **Compliant (exception)** / `COMPLIANT (EXCEPTION)`, count as compliant in every %, and appear in the pop-up as `compliant N (incl. X exceptions)`. The HTML gets an Exception column and an Exceptions quick filter (all / exceptions only / non-exceptions / expiring soon or no longer needed / expired). Flags: **expiring soon** (14 days or less), **no longer needed** (already compliant), **exception expired**. CSV columns at the end: `exception`, `exception_reason`, `exception_expires`, `exception_flag`, `actual_status`. With no file the reports are exactly as before. Applied when the report is built; `--save-data` files never change.
+Approved exceptions for servers you know are non-compliant. Same shared file as rds-patch-compliance and rds-compliance-report. Matched, unexpired entries (scope `backup` or `patch,backup`) show as **Compliant (exception)** / `COMPLIANT (EXCEPTION)`, count as compliant in every %, and appear in the pop-up as `compliant N (incl. X exceptions)`. The HTML gets an Exception column and an Exceptions quick filter (all / exceptions only / non-exceptions / expiring soon or no longer needed / expired). Flags: **expiring soon** (14 days or less), **no longer needed** (already compliant), **exception expired**. CSV columns at the end: `exception`, `exception_reason`, `exception_expires`, `exception_flag`, `actual_status`. The file ships next to the script with one commented example, so no exception is active; comments only (or no file) means the reports are exactly as before. Applied when the report is built; `--save-data` files never change.
 
-### 1. Set up the file
+### 1. Edit the file
 
 ```bash
-cp /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf.example \
-   /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf
 vi /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf
 ```
 
-One entry per line, all five fields required (`account_id | identifier | scope | expires | reason`). Sample:
+One entry per line, all five fields required (`account_id | identifier | scope | expires | reason`). The shipped file already has the notes and one commented example. Uncomment it, or add your own line:
 
 ```text
 # account_id | identifier   | scope        | expires    | reason
-111111111111 | legacy-mysql | backup       | 2027-03-31 | Decommission in Q1, CHG-1234 (owner: dba-team)
+# 111111111111 | legacy-mysql | backup       | 2027-03-31 | Decommission in Q1, CHG-2001 (owner: dba-team)
 111111111111 | reports-pg   | patch,backup | 2027-03-31 | Vendor-pinned version, backups by vendor tool | INC-77
-111111111111 | billing-pg   | patch        | 2026-12-31 | Patch-only waiver (not applied by the backup tool)
 ```
 
-`expires` is mandatory `YYYY-MM-DD` (UTC), last day the exception applies. `#` comments and blank lines are ignored. The real `compliance_exceptions.conf` is in `.gitignore`.
+`expires` is mandatory `YYYY-MM-DD` (UTC), last day the exception applies. `#` comments and blank lines are ignored.
 
 ### 2. Default run (file next to the script)
 
@@ -789,9 +786,9 @@ If `compliance_exceptions.conf` sits next to the script it is picked up automati
 
 ```bash
 mkdir -p /home/cloudshell-user/configs
-cp /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf.example \
+cp /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf \
    /home/cloudshell-user/configs/compliance_exceptions.conf
-# edit /home/cloudshell-user/configs/compliance_exceptions.conf, then:
+# uncomment or add a line in /home/cloudshell-user/configs/compliance_exceptions.conf, then:
 /home/cloudshell-user/rds-backup-compliance/rds_backup_compliance_report.sh -A -F html,csv \
   -o /home/cloudshell-user/out \
   --exceptions /home/cloudshell-user/configs/compliance_exceptions.conf
@@ -841,12 +838,9 @@ Fix: correct the date to a real `YYYY-MM-DD`, or remove / change the duplicate l
 ### 6. Turning exceptions off
 
 ```bash
-# rename (keep for later)
+# comment out every entry in the file (the shipped example is already commented), or rename / remove it:
 mv /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf \
    /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf.off
-
-# or remove
-rm /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf
 ```
 
-With no file (and no `--exceptions`), the report matches the pre-exceptions behaviour.
+With only comments in the file, or no file (and no `--exceptions`), the report matches the pre-exceptions behaviour.

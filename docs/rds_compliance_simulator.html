@@ -1158,7 +1158,7 @@ var REF_GROUPS = [
     accepts: BOOL, flag: "<code>--fail-on-noncompliant</code> (sets yes)" },
   { k: "save-data", def: "no", kind: "ops", what: "<code>yes</code> = also save the raw data of each account as <code>rds_backup_&lt;account&gt;_&lt;date&gt;.json</code> in the output folder, so several accounts can be combined later with <code>--merge</code> (offline, no AWS calls).",
     accepts: BOOL, flag: "<code>--save-data [FILE]</code> (sets yes)" },
-  { k: "exceptions", def: "(empty)", kind: "status", what: "The compliance-exceptions file: servers you know are non-compliant and have approved for a limited time. They show COMPLIANT (EXCEPTION) and count as compliant until the expiry date; the real status is kept as <code>actual_status</code>. Empty = <code>compliance_exceptions.conf</code> next to the script, if that file exists.",
+  { k: "exceptions", def: "(empty)", kind: "status", what: "The compliance-exceptions file: servers you know are non-compliant and have approved for a limited time. They show COMPLIANT (EXCEPTION) and count as compliant until the expiry date; the real status is kept as <code>actual_status</code>. Empty = <code>compliance_exceptions.conf</code> next to the script (shipped; comments only = off).",
     accepts: "A file path (a leading <code>~</code> is expanded). Each line: <code>account_id | identifier | scope | expires | reason</code>; account 12 digits, identifier exact (no wildcards), scope patch / backup / patch,backup, expires a real date <code>YYYY-MM-DD</code> (UTC, last valid day), all five fields required. Any bad line stops the run (exit 1) and names the line.", flag: "<code>--exceptions FILE</code>", tryw: "Step 5 (Compliance exception) in the simulator." }
  ]}
 ];
@@ -1229,9 +1229,8 @@ var RUN_EXAMPLES = [
          "ls ./saved",
          "./rds_backup_compliance_report.sh --merge ./saved -F html -o all.html"],
    e: "Exit 0. The folder holds one <code>rds_backup_&lt;account&gt;_&lt;date&gt;.json</code> per account; the merge writes <code>all.html</code> covering both accounts (it cannot be combined with <code>-P</code>, <code>-r</code>, <code>-A</code> or <code>--save-data</code>)." },
- { g: 7, t: "Add a compliance exception, check it", w: "Lists a server you know is non-compliant and have approved until a date. <code>compliance_exceptions.conf</code> next to the script is loaded automatically; elsewhere use <code>--exceptions FILE</code>. Fields: <code>account_id | identifier | scope | expires | reason</code>. The first command copies the notes from the example file without its sample lines.",
-   cmd: ["grep -v '^[0-9]' compliance_exceptions.conf.example > compliance_exceptions.conf",
-         "echo '111111111111 | legacy-mysql | backup | 2027-03-31 | Decommission in Q1, CHG-2001 (owner: dba-team)' >> compliance_exceptions.conf",
+ { g: 7, t: "Add a compliance exception, check it", w: "Lists a server you know is non-compliant and have approved until a date. <code>compliance_exceptions.conf</code> next to the script is loaded automatically (the shipped file has one commented example, so no exception is active); elsewhere use <code>--exceptions FILE</code>. Fields: <code>account_id | identifier | scope | expires | reason</code>. Uncomment the example, or add your own line.",
+   cmd: ["echo '111111111111 | legacy-mysql | backup | 2027-03-31 | Decommission in Q1, CHG-2001 (owner: dba-team)' >> compliance_exceptions.conf",
          "./rds_backup_compliance_report.sh --check-config | grep -E '^Exceptions|^  line |^OK'"],
    e: "Exit 0. <code>Exceptions (1); today is ... UTC:</code>, the entry with its line number, and <code>OK: configuration is valid</code>. In reports that server shows COMPLIANT (EXCEPTION). A malformed line (for example a date written 31-03-2027) exits 1 naming the file and line." },
  { g: 7, t: "Keep the exceptions file somewhere else", w: "Points the run at an exceptions file outside the script folder.",

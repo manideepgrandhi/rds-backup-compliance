@@ -13,8 +13,10 @@ unset AWS_REGION AWS_DEFAULT_REGION AWS_PROFILE MOCK_DEFAULT_REGION MOCK_SCENARI
 export AWS_ACCESS_KEY_ID=fake AWS_SECRET_ACCESS_KEY=fake AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
        AWS_EC2_METADATA_DISABLED=true AWS_ENDPOINT_URL=http://127.0.0.1:9 TMPDIR="$OUT"
 if [[ "$(command -v aws)" != "$HERE/mock/aws" || "$(aws --version 2>&1)" != *.mock* ]]; then echo "GUARD: aws is not the mock"; exit 2; fi
-if [[ -e "$HERE/../compliance_exceptions.conf" ]]; then   # auto-loaded from the script folder and would change results
-    echo "GUARD: $HERE/../compliance_exceptions.conf exists; the tests would load it. Move it away and re-run."; exit 2; fi
+SHIPPED_EXC="$HERE/../compliance_exceptions.conf"   # shipped comments-only; comments only = feature off
+[[ -f "$SHIPPED_EXC" ]] || { echo "GUARD: $SHIPPED_EXC is missing (it ships with the script)"; exit 2; }
+if grep -qE '^[[:space:]]*[^#[:space:]]' "$SHIPPED_EXC"; then
+    echo "GUARD: $SHIPPED_EXC has an active (uncommented) entry; the tests would apply it. Comment it out and re-run."; exit 2; fi
 SHIPPED="$HERE/../rds_backup_compliance_report.conf"   # v1.7.1: the one settings file, tracked and required
 [[ -r "$SHIPPED" ]] || { echo "GUARD: $SHIPPED is missing (it ships with the script)"; exit 2; }
 BEFORE="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
@@ -581,10 +583,20 @@ xbad exc_dup 'duplicate entry for 111111111111 GOOD-db \(backup\), already on li
 printf '111111111111 | db1 | backup | 2028-02-29 | leap day ok\n111111111111 | db1 | patch | 2027-01-01 | other scope, not a duplicate\n' >"$EX/nodup.conf"
 t exc_nodup 0 fleet -P prod -r us-east-1 -F json --exceptions "$EX/nodup.conf"
 t exc_nofile 1 fleet -P prod -r us-east-1 --exceptions "$EX/does-not-exist.conf"; has exc_nofile err 'Exceptions file not readable'
-# default: compliance_exceptions.conf next to the script (a copy of the tool), absent = off; config key exceptions =
+# default: compliance_exceptions.conf next to the script (a copy of the tool): absent or comments-only = off;
+# a real file still applies. config key exceptions=
 TC="$OUT/toolcopy"; mkdir -p "$TC"; cp -r "$HERE/../rds_backup_compliance_report.sh" "$HERE/../lib" "$TC/"; cp "$BASECONF" "$TC/rds_backup_compliance_report.conf"
+MOCK_NOW="$(date -u +%s)"; export MOCK_NOW
 MOCK_SCENARIO=fleet "$TC/rds_backup_compliance_report.sh" -P prod -A -F json >"$EX/def0.json" 2>/dev/null
 jqt exc_def0 '.totals | has("exceptions") | not' "$EX/def0.json"
+cp "$SHIPPED_EXC" "$TC/compliance_exceptions.conf"
+MOCK_SCENARIO=fleet "$TC/rds_backup_compliance_report.sh" -P prod -A -F json >"$EX/def_ship.json" 2>"$EX/def_ship.err"
+jqt exc_def_ship '.totals | has("exceptions") | not' "$EX/def_ship.json"
+chk "exc: shipped comments-only file: same rows as no file" bash -c "diff <(jq -S \"$NORM\" '$EX/def0.json') <(jq -S \"$NORM\" '$EX/def_ship.json')"
+unset MOCK_NOW
+# --exceptions of the shipped file is also off, and --check-config says so
+MOCK_SCENARIO=fleet "$TC/rds_backup_compliance_report.sh" --check-config --exceptions "$SHIPPED_EXC" >"$EX/def_ship_cc.out" 2>"$EX/def_ship_cc.err"
+chk "exc: --check-config on shipped comments-only file" bash -c "grep -q 'Exceptions: none (file has no active entries)' '$EX/def_ship_cc.out' && grep -q 'compliance_exceptions.conf (--exceptions)' '$EX/def_ship_cc.out'"
 cp "$EX/ok.conf" "$TC/compliance_exceptions.conf"
 MOCK_SCENARIO=fleet "$TC/rds_backup_compliance_report.sh" -P prod -A -F json >"$EX/def1.json" 2>"$EX/def1.err"
 jqt exc_def1 '.totals.exceptions.applied == 3' "$EX/def1.json"
@@ -643,7 +655,7 @@ else echo "  skip xss browser check (node + puppeteer-core on NODE_PATH + Chrome
 
 echo "== v1.7.1: one settings file (required, complete, each key once) and --check-config"
 # every case runs a COPY of the tool in a temp folder (cwd = that folder, so ./reports lands there, never in the repo)
-AC="$OUT/autoconf"; mkdir -p "$AC"; cp -r "$HERE/../rds_backup_compliance_report.sh" "$HERE/../lib" "$AC/"
+AC="$OUT/autoconf"; mkdir -p "$AC"; cp -r "$HERE/../rds_backup_compliance_report.sh" "$HERE/../lib" "$SHIPPED_EXC" "$AC/"
 ACS="$AC/rds_backup_compliance_report.sh"; ACF="$AC/rds_backup_compliance_report.conf"
 act() { local name="$1" exp="$2"; shift 2   # like t, but runs the temp copy (fleet scenario) from its own folder
         ( cd "$AC" && MOCK_SCENARIO="${SCEN:-fleet}" "$ACS" "$@" >"$OUT/$name.out" 2>"$OUT/$name.err" ); local rc=$?
@@ -658,6 +670,7 @@ chk "shipped conf: headings in the agreed order" test "$(grep -oE '^## =+ [A-Z][
 chk "shipped conf: main values as agreed" bash -c "for kv in profile= all-regions=yes daily=7 daily-max-age=26 weekly-weekday=sat weekly-retention-days=30 monthly-rule=first-sun monthly=12 monthly-retention-days=365 'replica-exempt-engines=oracle-*,aurora-*' format=html,csv output-dir=./reports tz=Asia/Kolkata non-compliant-only=no log-file=./reports/run.log manual-older-than=90 snapshot-price-per-gb=0.021 keep-reports=30 alert-email= alert-on=noncompliant attach-html=yes attach-csv=yes attach-prefix=backup_compliance weekly-window-days= daily-retention-days=; do grep -qxF \"\$kv\" '$SHIPPED' || { echo \"missing \$kv\"; exit 1; }; done"
 chk "shipped conf: only fake account numbers" bash -c "! grep -E '^[0-9]{12} ' '$SHIPPED' | grep -vqE '^(111111111111|222222222222|333333333333) '"
 chk "repo: the .example file is gone and the conf is not git-ignored" bash -c "[[ ! -e '$HERE/../rds_backup_compliance_report.conf.example' ]] && ! git -C '$HERE/..' check-ignore -q rds_backup_compliance_report.conf 2>/dev/null"
+chk "repo: compliance_exceptions.conf is tracked (not git-ignored) and the .example is gone" bash -c "[[ ! -e '$HERE/../compliance_exceptions.conf.example' ]] && ! git -C '$HERE/..' check-ignore -q compliance_exceptions.conf 2>/dev/null"
 # --check-config with the shipped file next to the script: every setting from "conf", no AWS call
 cp "$SHIPPED" "$ACF"; : >"$MOCK_LOG"
 act cc_ship 0 --check-config
@@ -666,6 +679,8 @@ has cc_ship out '^  daily +7 +conf$'; has cc_ship out '^  weekly-window-days += 
 has cc_ship out '^  daily-retention-days += daily \(7\) +conf$'; has cc_ship out '^  keep-reports +30 days +conf$'
 has cc_ship out '^  alert-email +\(empty = off\) +conf$'; has cc_ship out '^  111111111111 = prod-payments$'
 has cc_ship out '^E-mail: off \(alert-email is empty\)$'; has cc_ship out '^OK: configuration is valid \(no AWS calls made\)$'
+has cc_ship out 'compliance_exceptions\.conf \(auto-loaded from the script folder\)'
+has cc_ship out '^Exceptions: none \(file has no active entries\)$'
 chk "check-config writes nothing (no ./reports, no run.log)" test ! -e "$AC/reports"
 chk "check-config lists every required key once" test "$(grep -cE '^  [a-z-]+ ' "$OUT/cc_ship.out" | tr -d ' ')" -ge "$(wc -l <<<"$REQ")"
 act cc_cli 0 --check-config --daily 9 -P prod --alert-email dba@example.com
