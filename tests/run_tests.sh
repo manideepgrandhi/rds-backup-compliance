@@ -8,7 +8,7 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SCRIPT="$HERE/../rds_backup_compliance_report.sh"
 OUT="$(mktemp -d /tmp/rbc_tests.XXXXXX)"; KEEP=0; [[ "${1:-}" == -k ]] && KEEP=1
 PASS=0; FAIL=0
-export MOCK_LOG="$OUT/aws_calls.jsonl" PATH="$HERE/mock:$PATH"
+export MOCK_LOG="$OUT/aws_calls.jsonl" PATH="$HERE/mock:$PATH" PYTHONDONTWRITEBYTECODE=1
 unset AWS_REGION AWS_DEFAULT_REGION AWS_PROFILE MOCK_DEFAULT_REGION MOCK_SCENARIO
 export AWS_ACCESS_KEY_ID=fake AWS_SECRET_ACCESS_KEY=fake AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
        AWS_EC2_METADATA_DISABLED=true AWS_ENDPOINT_URL=http://127.0.0.1:9 TMPDIR="$OUT"
@@ -83,6 +83,9 @@ rowt fleet billing-aurora-mysql '.status == "NON-COMPLIANT" and (.gaps | test("^
 SAT1="$(jq -rn 'now / 86400 | floor | . - ((. + 4) % 7 - 6 + 7) % 7 | if (. * 86400 + 5 * 3600) > now then . - 7 else . end | . - 7 | . * 86400 | strftime("Sat %d %b")')"
 rowt fleet billing-aurora-mysql ".weekly.st == \"FAIL\" and (.gaps | endswith(\"$SAT1\"))"
 chk "billing weekly cell lists the missing Saturday" bash -c "jq -e '.rows[] | select(.identifier == \"billing-aurora-mysql\")' '$OUT/fleet.out' >/dev/null"
+rowt fleet billing-aurora-mysql '.last_weekly.st == "OK" and (.last_weekly.text | test("^OK 20[0-9]{2}-[0-9]{2}-[0-9]{2}$")) and ((.gaps // "") | test("last weekly missed") | not)'
+rowt fleet orders-aurora-pg15 '.last_weekly.st == "OK" and .last_monthly.st == "OK" and .gaps == ""'
+rowt fleet orders-dr-pg15 '.last_weekly.st == "N/A" and .last_monthly.st == "N/A" and .last_weekly.text == "N/A"'
 rowt fleet new-aurora-pg16 '.status == "NOT YET DUE" and .daily.st == "OK" and .weekly.st == "DUE" and .monthly.st == "DUE" and .gaps == "" and .age_days == 20'
 rowt fleet new-aurora-pg16 '.weekly.have == .weekly.need and .weekly.need < .weekly.target and (.not_yet_due | test("^weekly full on [0-9]{2} [A-Z][a-z]{2} 20[0-9]{2}; monthly full on "))'
 FULL7="$(date -u -d '+2 days' '+%d %b %Y')"; FULLW="$(date -u -d '+10 days' '+%d %b %Y')"
@@ -125,7 +128,10 @@ jqt savedata '[.resources[] | has("arn")] | any | not' "$SD"
 CSV="$(ls "$OUT"/o/rds_backup_compliance_111111111111_*[0-9].csv | head -1)"; BCSV="$(ls "$OUT"/o/*_backups.csv | head -1)"
 HTML="$(ls "$OUT"/o/*.html | head -1)"; JSON="$(ls "$OUT"/o/rds_backup_compliance_*.json | head -1)"
 HDR='"account_id","region","identifier","type","engine","engine_version","global_cluster","global_role","retention_days","created_utc","age_days","backup_window","copy_tags_to_snapshot","last_automated_utc","last_automated_ist"'
-for k in daily weekly monthly; do HDR+=",\"${k}_status\",\"${k}_found\",\"${k}_expected\",\"${k}_target\",\"${k}_missing\",\"${k}_full_on\""; done
+for k in daily weekly monthly; do HDR+=",\"${k}_status\",\"${k}_found\",\"${k}_expected\",\"${k}_target\",\"${k}_missing\",\"${k}_full_on\""
+  [[ "$k" == weekly ]] && HDR+=',"last_weekly"'
+  [[ "$k" == monthly ]] && HDR+=',"last_monthly"'
+done
 HDR+=',"status","not_yet_due","gaps","warnings","weekly_retention","monthly_retention","backup_plans"'
 HDR+=',"retention_mismatch_count","retention_mismatch","excess_daily","excess_weekly","excess_monthly","excess","over_retention_count","over_retention","counted_in_compliance_pct","pitr_enabled","pitr_since_utc","account_name"'
 chk "csv header" grep -qxF "$HDR" "$CSV"
@@ -144,6 +150,9 @@ csvq() { python3 -c 'import csv,sys; rows=list(csv.DictReader(open(sys.argv[1], 
 csvq "$CSV" 'all(r["counted_in_compliance_pct"] == ("no" if r["status"] == "NOT YET DUE" else "yes") for r in rows) and [r["excess_weekly"] for r in rows if r["identifier"] == "reports-pg"][0] in ("3","4") and [r["excess_weekly"] for r in rows if r["identifier"] == "orders-dr-pg15"] == [""]' && ok "csv: excess / compliance columns" || bad "csv: excess / compliance columns"
 csvq "$CSV" 'all(all(not __import__("re").match(r"^\d{1,4}[-/]\d{1,2}([-/]\d{1,4})?$", r[k]) for k in ("retention_mismatch_count","excess_daily","excess_weekly","excess_monthly","over_retention_count")) for r in rows)' && ok "csv: new count columns are plain numbers (no Excel dates)" || bad "csv: new count columns are plain numbers (no Excel dates)"
 chk "csv: weekly numeric found/expected/target + missing Saturday ISO" csvq "$CSV" 'any(r["identifier"]=="billing-aurora-mysql" and r["weekly_status"]=="FAIL" and r["weekly_found"] in ("3","4") and int(r["weekly_expected"])==int(r["weekly_found"])+1 and r["weekly_target"]==r["weekly_expected"] and __import__("re").fullmatch(r"20\d\d-\d\d-\d\d Sat", r["weekly_missing"]) for r in rows)'
+chk "csv: last_weekly / last_monthly are Excel-safe (never a bare date)" csvq "$CSV" 'all(__import__("re").fullmatch(r"^(OK 20\d\d-\d\d-\d\d|MISSED( \(last 20\d\d-\d\d-\d\d\))?|DUE|N/A|UNKNOWN)$", r["last_weekly"]) and __import__("re").fullmatch(r"^(OK 20\d\d-\d\d-\d\d|MISSED( \(last 20\d\d-\d\d-\d\d\))?|DUE|N/A|UNKNOWN)$", r["last_monthly"]) for r in rows)'
+chk "csv: billing last_weekly is OK even though an older Saturday is missing" csvq "$CSV" 'any(r["identifier"]=="billing-aurora-mysql" and r["last_weekly"].startswith("OK ") and r["status"]=="NON-COMPLIANT" for r in rows)'
+chk "csv: replica last_weekly is N/A" csvq "$CSV" 'any(r["identifier"]=="orders-dr-pg15" and r["last_weekly"]=="N/A" and r["last_monthly"]=="N/A" for r in rows)'
 chk "csv: building up = found/expected < target 7, full_on ISO" csvq "$CSV" 'any(r["identifier"]=="fresh-pg" and r["daily_found"]==r["daily_expected"] and r["daily_expected"] in ("4","5") and r["daily_target"]=="7" and __import__("re").fullmatch(r"20\d\d-\d\d-\d\d [A-Z][a-z]{2}", r["daily_full_on"]) for r in rows)'
 chk "csv: count columns are plain integers (or empty for N/A)" csvq "$CSV" 'all(__import__("re").fullmatch(r"\d*", r[k+"_"+c]) for r in rows for k in ("daily","weekly","monthly") for c in ("found","expected","target"))'
 chk "csv: N/A periods keep status, empty numbers" csvq "$CSV" 'any(r["identifier"]=="orders-dr-pg15" and r["weekly_status"]=="N/A" and r["weekly_found"]=="" for r in rows)'
@@ -203,6 +212,8 @@ assert "ISSUES = ['nyd'" not in html and "nyd: 'Not yet due'" not in html
 PY
 }
 chk "html: NOT YET DUE is not repeated in the Issues summary" gsum_ok "$HTML"
+chk "html: Last weekly / Last monthly columns and Issue options" bash -c 'grep -q ">Last weekly" "$0" && grep -q ">Last monthly" "$0" && grep -q "Last weekly missed" "$0" && grep -q "Last monthly missed" "$0"' "$HTML"
+chk "text: LAST_WEEKLY and LAST_MONTHLY columns" bash -c 'grep -q $'"'"'\tLAST_WEEKLY\t'"'"' "$0" && grep -q $'"'"'\tLAST_MONTHLY\t'"'"' "$0"' "$(ls "$OUT"/o/*.txt | head -1)"
 jqt filesjson '.regions | map(.region) == ["ca-central-1", "us-east-1", "us-west-2"]' "$JSON"
 # orphaned manual snapshots
 OCSV="$(ls "$OUT"/o/*_orphaned_snapshots.csv 2>/dev/null | head -1)"
@@ -229,7 +240,7 @@ echo "== scenarios"
 t bdeny 0 backupdeny -P prod -r us-east-1,us-west-2 -F json
 rowt bdeny orders-aurora-pg15 '.status == "UNKNOWN" and .weekly.st == "UNKNOWN" and (.gaps | test("unreadable"))'
 rowt bdeny orders-dr-pg15 '.status == "COMPLIANT"'
-rowt bdeny billing-aurora-mysql '.status == "UNKNOWN"'
+rowt bdeny billing-aurora-mysql '.status == "UNKNOWN" and .last_weekly.st == "UNKNOWN" and .last_monthly.st == "UNKNOWN" and .last_weekly.text == "UNKNOWN"'
 has bdeny err '\[1/2\] us-east-1: .* - ERROR: .*list-backup-vaults'
 jqt bdeny '[.regions[] | select(.status == "error")] | length == 2' "$OUT/bdeny.out"
 t gdeny 0 globaldeny -P prod -r us-west-2 -F json
@@ -264,9 +275,9 @@ t wk6 0 fleet -P prod -r us-east-1 -i orders-* --weekly 6 -F json; rowt wk6 orde
 t wd40 0 fleet -P prod -r us-east-1 -i orders-* --weekly-days 40-60 -F json; rowt wd40 orders-aurora-pg15 '.weekly.have == 0 and (.warnings | test("35d"))'
 t mmax 0 fleet -P prod -r us-east-1 -i orders-* --monthly-max-days 300 -F json; rowt mmax orders-aurora-pg15 '.monthly.have == 0 and (.warnings | test("365d"))'
 t mdays 0 fleet -P prod -r us-east-1 -i orders-* --monthly-days 360-370 -F json; rowt mdays orders-aurora-pg15 '.monthly.have == 12 and .status == "COMPLIANT"'
-t yearly1 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F csv; has yearly1 out '"monthly_full_on","yearly_status","yearly_found","yearly_expected","yearly_target","yearly_missing","yearly_full_on","status"'
+t yearly1 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F csv; has yearly1 out '"monthly_full_on","last_monthly","yearly_status","yearly_found","yearly_expected","yearly_target","yearly_missing","yearly_full_on","status"'
 t yearly1j 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F json; rowt yearly1j orders-aurora-pg15 '.yearly.have == 2 and .yearly.st == "OK" and .warnings == ""'
-t yearly1t 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1; has yearly1t out 'MONTHLY	YEARLY	STATUS'
+t yearly1t 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1; has yearly1t out 'MONTHLY	LAST_MONTHLY	YEARLY	STATUS'
 t yearly1h 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F html -o "$OUT/y1"; chk "html: Yearly shown at yearly=1" bash -c "grep -q 'Yearly: last 1<' \"$OUT\"/y1/*.html"
 t hdrcfg 0 fleet -P prod -r us-east-1 --daily 9 --weekly 3 --weekly-retention-days 33 --monthly 6 --monthly-rule first-mon -F html -o "$OUT/hc"; chk "html header bullets follow a changed config" bash -c "f=\$(ls \"$OUT\"/hc/*.html); grep -q \">Daily: last 9 days, newest within [0-9]*h, retention [0-9]*d<\" \"\$f\" && grep -q \">Weekly: every Saturday, last 3, retention 33d \" \"\$f\" && grep -q \">Monthly: first Monday, last 6 months, retention \" \"\$f\" && ! grep -q h-yearly \"\$f\""
 # Saturday / first-Sunday matching with tolerance (hr-aurora-pg's 2nd weekly point ran on Sunday 07:00 UTC)
@@ -738,8 +749,12 @@ if git -C "$HERE/.." rev-parse -q --verify 'v1.7.0^{commit}' >/dev/null 2>&1; th
         PATH="$FD:$PATH" FAKE_NOW="$FN" MOCK_NOW="$FN" MOCK_SCENARIO="$scen" "$V170/rds_backup_compliance_report.sh" "$@" -F "$fmt" >"$o.old" 2>/dev/null
         PATH="$FD:$PATH" FAKE_NOW="$FN" MOCK_NOW="$FN" MOCK_SCENARIO="$scen" "$SCRIPT" --config "$BASECONF" "$@" -F "$fmt" >"$o.new" 2>/dev/null
         if [[ "$fmt" == json ]]; then
-            chk "same as v1.7.0: $name" cmp -s <(jq -S 'walk(if type == "object" then del(.version, .tool_version) else . end)' "$o.old") <(jq -S 'walk(if type == "object" then del(.version, .tool_version) else . end)' "$o.new")
-        else chk "same as v1.7.0: $name" cmp -s <(sed 's/1\.7\.0/1.7.x/g' "$o.old") <(sed 's/1\.8\.2/1.7.x/g' "$o.new"); fi
+            chk "same as v1.7.0: $name" python3 "$HERE/legacy_norm.py" "$o.old" "$o.new" json
+        else
+            sed 's/1\.7\.0/1.7.x/g' "$o.old" >"$o.oldnorm"
+            sed 's/1\.8\.2/1.7.x/g' "$o.new" >"$o.newnorm"
+            chk "same as v1.7.0: $name" python3 "$HERE/legacy_norm.py" "$o.oldnorm" "$o.newnorm" "$fmt"
+        fi
         [[ -s "$o.new" ]] || bad "same as v1.7.0: $name produced no output"; cd "$HERE" || return; }
     same fleet_2r fleet json -P prod -r us-east-1,us-west-2
     same fleet_all fleet json -P prod,nonprod,dev -A
@@ -762,7 +777,7 @@ if git -C "$HERE/.." rev-parse -q --verify 'v1.7.0^{commit}' >/dev/null 2>&1; th
     # weekly-window-days empty = weekly-retention-days: the same as v1.7.0 with an explicit window of that size
     PATH="$FD:$PATH" FAKE_NOW="$FN" MOCK_NOW="$FN" MOCK_SCENARIO=fleet "$V170/rds_backup_compliance_report.sh" -P prod -r us-east-1 --weekly-retention-days 42 --weekly-window-days 42 -F json >"$OUT/id_follow.old" 2>/dev/null
     PATH="$FD:$PATH" FAKE_NOW="$FN" MOCK_NOW="$FN" MOCK_SCENARIO=fleet "$SCRIPT" --config "$BASECONF" -P prod -r us-east-1 --weekly-retention-days 42 -F json >"$OUT/id_follow.new" 2>/dev/null
-    chk "weekly window follows weekly-retention-days (42 = v1.7.0 with window 42)" cmp -s <(jq -S 'walk(if type == "object" then del(.version, .tool_version) else . end)' "$OUT/id_follow.old") <(jq -S 'walk(if type == "object" then del(.version, .tool_version) else . end)' "$OUT/id_follow.new")
+    chk "weekly window follows weekly-retention-days (42 = v1.7.0 with window 42)" python3 "$HERE/legacy_norm.py" "$OUT/id_follow.old" "$OUT/id_follow.new" json
     jqt id_follow '.thresholds.weekly_window_days == 42' "$OUT/id_follow.new"
 else echo "  skip v1.7.0 comparison (no git tag v1.7.0 here)"; fi
 
@@ -994,25 +1009,11 @@ if git -C "$HERE/.." rev-parse -q --verify 'v1.7.2^{commit}' >/dev/null 2>&1; th
         cd "$CMW" || return
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$V172/rds_backup_compliance_report.sh" --config "$OUT/base_172.conf" "$@" -F "$fmt" >"$o.old" 2>/dev/null
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$SCRIPT" --config "$BASECONF" "${extra[@]}" "$@" -F "$fmt" >"$o.new" 2>/dev/null
-        # 1.8.2 writes its tool version into json/html; after rewriting it to 1.7.2 the rest must match.
-        # HTML layout (viewport, filters, Status width) can change; the embedded row data must still match (gsum is excluded: it no longer repeats not yet due).
-        sed 's/1\.8\.2/1.7.2/g' "$o.new" >"$o.newnorm"
-        if [[ "$fmt" == html ]]; then
-            chk "schedule mode HTML data identical to v1.7.2: $name" python3 -c 'import json,re,sys
-def data(p):
-    t=open(p,encoding="utf-8").read()
-    m=re.search("<script id=\"data\" type=\"application/json\">(.*?)</script>", t, re.S)
-    if not m: sys.exit("no data script in "+p)
-    d=json.loads(m.group(1))
-    # gsum is the Gaps/Issues one-liner; it no longer repeats "not yet due" (Status already says that)
-    for r in d.get("rows") or []:
-        r.pop("gsum", None)
-    return d
-if data(sys.argv[1])!=data(sys.argv[2]): sys.exit("embedded HTML data differs")
-' "$o.old" "$o.newnorm"
-        else
-            chk "schedule mode byte-identical to v1.7.2: $name ($fmt)" cmp -s "$o.old" "$o.newnorm"
-        fi
+        # Drop last_weekly / last_monthly and last-missed Issues notes so the rest must still match.
+        # Do not sed 1.8.2 across the file: unescaped dots would also rewrite timestamps such as 1783224000.
+        # HTML layout (viewport, filters, Status width) can change; compare embedded row data.
+        # legacy_norm.py also ignores the tool version field.
+        chk "schedule mode identity with v1.7.2: $name ($fmt)" python3 "$HERE/legacy_norm.py" "$o.old" "$o.new" "$fmt"
         [[ -s "$o.new" ]] || bad "schedule mode identity: $name produced no output"; cd "$HERE" || return; }
     same172 fleet json -P prod,nonprod,dev -A; same172 fleet_csv csv -P prod,nonprod,dev -A; same172 fleet_text text -P prod,nonprod,dev -A
     same172 fleet_html html -P prod,nonprod,dev -A; same172 weekly6 json -P prod -r us-east-1,us-west-2 --weekly 6 --yearly 1 --tolerance-days 0
@@ -1021,8 +1022,8 @@ else echo "  skip v1.7.2 comparison (no git tag v1.7.2 here)"; fi
 ct cm_sch 0 -P prod -r us-east-1 -F json; ct cm_cnt 0 -P prod -r us-east-1 -F json --check-mode counts
 jqt cm_sch '.thresholds | has("check_mode") | not' "$OUT/cm_sch.out"; jqt cm_cnt '.thresholds.check_mode == "counts"' "$OUT/cm_cnt.out"
 # Saturday 21 Nov failed, the on-demand backup ran Monday 23 Nov: schedule mode (tolerance 1) still sees a miss, counts mode is back to 4/4
-rowt cm_sch shop-aurora-mysql '.status == "NON-COMPLIANT" and .gaps == "weekly 3/4 missing Sat 21 Nov"'
-rowt cm_cnt shop-aurora-mysql '.status == "COMPLIANT" and .gaps == "" and .weekly.have == 4 and .weekly.need == 4 and .weekly.st == "OK"'
+rowt cm_sch shop-aurora-mysql '.status == "NON-COMPLIANT" and .last_weekly.st == "MISSED" and .last_weekly.text == "MISSED (last 2026-11-23)" and .gaps == "weekly 3/4 missing Sat 21 Nov; last weekly missed (Sat 21 Nov)"'
+rowt cm_cnt shop-aurora-mysql '.status == "COMPLIANT" and .weekly.have == 4 and .weekly.need == 4 and .weekly.st == "OK" and .last_weekly.st == "MISSED" and .last_weekly.text == "MISSED (last 2026-11-23)" and .gaps == "last weekly missed (Sat 21 Nov)"'
 # only 3 weekly points in the window, no rerun: 3/4, with the window and without dates
 rowt cm_cnt billing-aurora-mysql '.status == "NON-COMPLIANT" and .gaps == "weekly 3/4 in last 30d" and .weekly.have == 3 and .weekly.need == 4 and (.weekly.missing | length) == 0'
 rowt cm_cnt legacy-mysql '.status == "NON-COMPLIANT" and .gaps == "daily: last automated 74h ago; daily 5/7 in last 7d"'
@@ -1040,9 +1041,12 @@ rowt cm_cnt new-aurora-pg16 '.status == "NOT YET DUE" and .gaps == "" and .weekl
 rowt cm_cnt2 orders-dr-pg15 '.status == "COMPLIANT" and .weekly.st == "N/A" and .monthly.st == "N/A"'
 # weekly-weekday, monthly-rule and tolerance-days are ignored in counts mode: the rows do not change
 ct cm_ign 0 -P prod -r us-east-1 -F json --check-mode counts --tolerance-days 3 --weekly-weekday sun --monthly-rule first-mon
-chk "counts: weekly-weekday, monthly-rule and tolerance-days change nothing" cmp -s <(jq -S '.rows' "$OUT/cm_cnt.out") <(jq -S '.rows' "$OUT/cm_ign.out")
+chk "counts: weekly-weekday, monthly-rule and tolerance-days do not change the counts or Status" python3 -c 'import json,sys; sys.path.append("'"$HERE"'"); from legacy_norm import walk_json
+a=walk_json(json.load(open(sys.argv[1],encoding="utf-8"))["rows"])
+b=walk_json(json.load(open(sys.argv[2],encoding="utf-8"))["rows"])
+raise SystemExit(0 if a==b else "count fields / status differ")' "$OUT/cm_cnt.out" "$OUT/cm_ign.out"
 # numbers come from the existing settings: weekly N, weekly-window-days, monthly N
-ct cm_w6 0 -P prod -r us-east-1 -F json --check-mode counts --weekly 6; rowt cm_w6 shop-aurora-mysql '.gaps == "weekly 4/6 in last 30d"'
+ct cm_w6 0 -P prod -r us-east-1 -F json --check-mode counts --weekly 6; rowt cm_w6 shop-aurora-mysql '.gaps == "weekly 4/6 in last 30d; last weekly missed (Sat 21 Nov)" and .status == "NON-COMPLIANT"'
 ct cm_win 0 -P prod -r us-east-1 -F json --check-mode counts --weekly-window-days 45; rowt cm_win billing-aurora-mysql '.status == "NON-COMPLIANT" and .weekly.target == 6 and (.gaps | test("weekly [0-9]/6 in last 45d"))'
 ct cm_m1 0 -P nonprod -r ap-south-1 -F json --check-mode counts --monthly 1; rowt cm_m1 payroll-sqlserver '.status == "COMPLIANT" and .monthly.have == 1 and .monthly.target == 1'
 ct cm_m13 0 -P nonprod -r ap-south-1 -F json --check-mode counts --monthly 13; rowt cm_m13 payroll-sqlserver '.gaps | test("monthly [0-9]+/13 in last 13 months")'
@@ -1055,7 +1059,7 @@ has cm_html out 'id=\\?"h-weekly\\?">Weekly: at least 4 points in the last 30 da
 has cm_html out 'id=\\?"h-daily\\?">Daily: at least 7 of the last 7 days'; hasnt cm_html out 'Weekly: every Saturday'
 ct cm_csv 0 -P prod -r us-east-1 -F csv --check-mode counts
 chk "counts csv: weekly found / expected / target numbers, empty missing column" csvq "$OUT/cm_csv.out" 'any(r["identifier"]=="billing-aurora-mysql" and r["weekly_status"]=="FAIL" and r["weekly_found"]=="3" and r["weekly_expected"]=="4" and r["weekly_target"]=="4" and r["weekly_missing"]=="" for r in rows)'
-chk "counts csv: the rerun server is COMPLIANT with weekly 4/4" csvq "$OUT/cm_csv.out" 'any(r["identifier"]=="shop-aurora-mysql" and r["status"]=="COMPLIANT" and r["weekly_found"]=="4" for r in rows)'
+chk "counts csv: the rerun server is COMPLIANT with weekly 4/4" csvq "$OUT/cm_csv.out" 'any(r["identifier"]=="shop-aurora-mysql" and r["status"]=="COMPLIANT" and r["weekly_found"]=="4" and r["last_weekly"]=="MISSED (last 2026-11-23)" for r in rows)'
 # em() replaces PATH, so the frozen date shim must be listed inside it
 PATH="$CMD:$FM/mailx:$HERE/mock:/usr/bin:/bin" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_EXTRA=shop_rerun MAIL_CAPTURE="$OUT/cm_mail.cap" t cm_mail 0 fleet -P prod -r us-east-1 -F json --check-mode counts "${A2[@]}"
 has cm_mail.cap body 'prod-core \(111111111111\).*billing-aurora-mysql.*weekly 3/4 in last 30d'
@@ -1076,6 +1080,14 @@ if command -v node >/dev/null 2>&1; then
         chk "simulator in headless Chrome: presets, check-mode switch, settings reference, light / dark ${res:0:300}" test "$rc" -eq 0
     else echo "  skip simulator browser check (node + puppeteer-core on NODE_PATH + Chrome not found)"; fi
 else echo "  skip simulator checks (node not found)"; fi
+
+echo "== last weekly / last monthly (jq 1.6 and keywords)"
+chk "jq files do not use reserved \$label (or break/foreach/module/import) as a variable" bash -c '! grep -nE "\$(label|break|foreach|module|import|include)\b" '"$LIBD"'/*.jq'
+if [[ -x /workspace/tools/jq-1.6 ]]; then
+    J16="$OUT/jq16bin"; mkdir -p "$J16"; ln -sf /workspace/tools/jq-1.6 "$J16/jq"
+    PATH="$J16:$CMD:$HERE/mock:/usr/bin:/bin" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" t jq16 0 fleet --merge "$CMM/prod.json" -F json -o ''
+    chk "jq 1.6 --merge matches this jq (schedule, frozen clock)" cmp -s <(jq -S . "$OUT/cm_merge_s.out") <(jq -S . "$OUT/jq16.out")
+else echo "  skip jq 1.6 run (/workspace/tools/jq-1.6 not found)"; fi
 
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"

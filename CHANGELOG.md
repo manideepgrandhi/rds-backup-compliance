@@ -2,6 +2,15 @@
 
 Plain-English features for each published release. The What's new page is built from this file.
 
+## Unreleased
+
+- New **Last weekly** and **Last monthly** columns (HTML, CSV, text) show whether the latest expected weekly or monthly recovery point landed: `OK 2026-11-27`, `MISSED (last 2026-11-20)`, `DUE`, `N/A` or `UNKNOWN`
+- They use the same recovery-point rules as the counts: COMPLETED or AVAILABLE points, classed by retention, on the latest `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC
+- A miss is an Issues note such as `last weekly missed (Sat 28 Nov)`. It does not change Status: the weekly / monthly counts still decide NON-COMPLIANT
+- The Issue filter has two new options: Last weekly missed and Last monthly missed
+- No new conf settings. In `counts` mode the weekday, rule and tolerance are still ignored for the count, but Last weekly and Last monthly keep using them
+- CSV cells are text (`OK 2026-11-27`), not a bare date, so Excel does not convert them
+
 ## 1.8.2
 
 Released 29 Nov 2026 (IST).
