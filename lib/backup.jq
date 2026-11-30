@@ -146,11 +146,8 @@ def last_check($pts; $due; $tol; $cday):
   | if ($due <= $cday) or (($hit | not) and ($closed | not)) then {st: "DUE", iso: "", exp_d: $due}
     elif $hit then {st: "OK", iso: $iso, exp_d: $due}
     else {st: "MISSED", iso: $iso, exp_d: $due} end;
-# last_txt(last_check result): cell text, e.g. "OK 2026-11-27", "MISSED (last 2026-11-20)", "DUE".
-def last_txt($x):
-  if $x.st == "OK" then "OK \($x.iso)"
-  elif $x.st == "MISSED" then (if $x.iso != "" then "MISSED (last \($x.iso))" else "MISSED" end)
-  else $x.st end;
+# last_txt(last_check result): cell text is only the result word (OK / MISSED / DUE / N/A / UNKNOWN).
+def last_txt($x): $x.st;
 # last_na / last_unk: N/A and UNKNOWN rows (replicas / unreadable), with the same object shape.
 def last_na: {st: "N/A", iso: "", exp_d: null, text: "N/A"};
 def last_unk: {st: "UNKNOWN", iso: "", exp_d: null, text: "UNKNOWN"};
@@ -232,7 +229,7 @@ def evaluate:
   # fin: add the date the full schedule will be due (full_on, shown as NOT YET DUE until) when need < target
   | def fin: if .full_d != null then . + {full_on: (.full_d | dlong), full_on_iso: (.full_d | dwk)} else . end;
   ($daily | fin) as $daily | ($wmy | map_values(fin)) as $wmy
-  # last weekly / last monthly: latest expected scheduled day (weekday / first-<day>), even in counts mode.
+  # latest weekly / latest monthly: latest expected scheduled day (weekday / first-<day>), even in counts mode.
   # N/A and UNKNOWN follow the weekly/monthly check; these results never go into $sts (Status is unchanged).
   | (if $wmy.weekly.st == "N/A" then last_na elif $wmy.weekly.st == "UNKNOWN" then last_unk
      else last_check($wp; $lastw; $tol; $cday) | . + {text: last_txt(.)} end) as $lw
@@ -245,8 +242,8 @@ def evaluate:
        ($wmy | to_entries[] | select(.value.st == "FAIL") | "\(.key) \(.value.have)/\(.value.need)"
           + (if counts then ctail(.key) elif (.value.missing // []) | length > 0 then " missing " + mtxt(.key; .value) else "" end)),
        (if $wmy.weekly.st == "UNKNOWN" then "AWS Backup recovery points unreadable" else empty end),
-       (if $lw.st == "MISSED" then "last weekly missed (\($lw.exp_d | dshort))" else empty end),
-       (if $lm.st == "MISSED" then "last monthly missed (\($lm.exp_d | dshort))" else empty end) ] | join("; ")) as $gaps
+       (if $lw.st == "MISSED" then "latest weekly missed" else empty end),
+       (if $lm.st == "MISSED" then "latest monthly missed" else empty end) ] | join("; ")) as $gaps
   | ([ $rps[] | select(.class == "mismatch") ]) as $mis
   # every schedule status except OFF: the overall status is decided from this list below
   | ([ $daily.st, ($wmy[] | .st | select(. != "OFF")) ]) as $sts
@@ -312,7 +309,7 @@ def evaluate:
       retention_days: $r.retention, last_automated_utc: ($last_auto | utc),
       last_automated_local: ($last_auto | loc), daily: ($daily | del(._days, .full_d)), weekly: ($wmy.weekly | del(._days, .full_d)),
       monthly: ($wmy.monthly | del(._days, .full_d)), yearly: ($wmy.yearly | del(._days, .full_d)),
-      last_weekly: $lw, last_monthly: $lm,
+      latest_weekly: $lw, latest_monthly: $lm,
       status: (if any($sts[]; . == "FAIL") then "NON-COMPLIANT" elif any($sts[]; . == "UNKNOWN") then "UNKNOWN"
                elif any($sts[]; . == "DUE") then "NOT YET DUE" else "COMPLIANT" end),
       gaps: $gaps,
@@ -348,8 +345,8 @@ def gsum: . as $r
           elif $k == "daily" then (.gap | split("; ") | first)
           else "\($k) \(.have)/\(.need)" end),
       (if $r.weekly.st == "UNKNOWN" or $r.daily.st == "UNKNOWN" then "unreadable" else empty end),
-      (if ($r.last_weekly.st // "") == "MISSED" then "last weekly missed (\($r.last_weekly.exp_d | dshort))" else empty end),
-      (if ($r.last_monthly.st // "") == "MISSED" then "last monthly missed (\($r.last_monthly.exp_d | dshort))" else empty end),
+      (if ($r.latest_weekly.st // "") == "MISSED" then "latest weekly missed" else empty end),
+      (if ($r.latest_monthly.st // "") == "MISSED" then "latest monthly missed" else empty end),
       (if $r.warnings != "" then "retention warning" else empty end),
       (if ($r.retention_mismatch // "") != "" then "retention mismatch" else empty end),
       (if ($r.excess // "") != "" then "excess backups" else empty end),
@@ -409,7 +406,7 @@ def PER: ["daily","weekly","monthly"] + ycols(["yearly"]);
 def chead: ["account_id","region","identifier","type","engine","engine_version","global_cluster","global_role","retention_days",
       "created_utc","age_days","backup_window","copy_tags_to_snapshot","last_automated_utc","last_automated_" + ($cfg.tz_label | ascii_downcase)]
     + [ PER[] as $k | "\($k)_status", "\($k)_found", "\($k)_expected", "\($k)_target", "\($k)_missing", "\($k)_full_on",
-          (if $k == "weekly" then "last_weekly" elif $k == "monthly" then "last_monthly" else empty end) ]
+          (if $k == "weekly" then "latest_weekly" elif $k == "monthly" then "latest_monthly" else empty end) ]
     + ["status","not_yet_due","gaps","warnings","weekly_retention","monthly_retention","backup_plans",
        "retention_mismatch_count","retention_mismatch","excess_daily","excess_weekly","excess_monthly","excess",
        "over_retention_count","over_retention","counted_in_compliance_pct","pitr_enabled","pitr_since_utc","account_name"] + exc_cols;
@@ -420,7 +417,7 @@ def pcols($c): if $c.st == "N/A" or $c.st == "UNKNOWN" or $c.st == "OFF" or $c.h
 def crow: . as $r | [.account_id, .region, .identifier, .type, .engine, .engine_version, .global_cluster, .global_role, .retention_days,
              .created, .age_days, .settings.backup_window, .settings.copy_tags, .last_automated_utc, .last_automated_local]
            + [ PER[] as $k | ($r[$k] | pcols(.)[]),
-                 (if $k == "weekly" then $r.last_weekly.text elif $k == "monthly" then $r.last_monthly.text else empty end) ]
+                 (if $k == "weekly" then $r.latest_weekly.text elif $k == "monthly" then $r.latest_monthly.text else empty end) ]
            + [exc_label, .not_yet_due, .gaps, .warnings, .settings.weekly_retention, .settings.monthly_retention, .settings.plans,
               .retention_mismatch_count, .retention_mismatch, .excess_counts.daily, .excess_counts.weekly, .excess_counts.monthly, .excess,
               .over_retention_count, .over_retention, (if .status == "NOT YET DUE" then "no" else "yes" end),
@@ -583,8 +580,8 @@ def osumtxt($t): "\($t.orphaned) orphaned snapshot\(if $t.orphaned == 1 then "" 
       comptxt($t),
       "Resources \($t.resources): compliant \($t.compliant)\(if $t.exceptions then " (incl. \($t.exceptions.applied) exceptions)" else "" end), non-compliant \($t.non_compliant), not yet due \($t.not_yet_due), unknown \($t.unknown)",
       "",
-      ([ "ACCOUNT", "REGION", "IDENTIFIER", "TYPE", "ROLE", "AGE_DAYS", "DAILY", "WEEKLY", "LAST_WEEKLY", "MONTHLY", "LAST_MONTHLY" ] + ycols(["YEARLY"]) + [ "STATUS", "GAPS", "WARNINGS" ] | join("\t")),
-      ($R[] | [ (if (.account_name // "") != "" then "\(.account_name) (\(.account_id))" else .account_id end), .region, .identifier, .type, .global_role, (.age_days // "" | tostring), cell(.daily), cell(.weekly), .last_weekly.text, cell(.monthly), .last_monthly.text ] + ycols([cell(.yearly)])
+      ([ "ACCOUNT", "REGION", "IDENTIFIER", "TYPE", "ROLE", "AGE_DAYS", "DAILY", "WEEKLY", "LATEST_WEEKLY", "MONTHLY", "LATEST_MONTHLY" ] + ycols(["YEARLY"]) + [ "STATUS", "GAPS", "WARNINGS" ] | join("\t")),
+      ($R[] | [ (if (.account_name // "") != "" then "\(.account_name) (\(.account_id))" else .account_id end), .region, .identifier, .type, .global_role, (.age_days // "" | tostring), cell(.daily), cell(.weekly), .latest_weekly.text, cell(.monthly), .latest_monthly.text ] + ycols([cell(.yearly)])
               + [ exc_label, ([.gaps, .not_yet_due] | map(select(. != "")) | join("; ")),
                  ([ .warnings, (.retention_mismatch // "" | if . != "" then "retention mismatch: " + . else . end),
                     (.excess // "" | if . != "" then "excess backups: " + . else . end),

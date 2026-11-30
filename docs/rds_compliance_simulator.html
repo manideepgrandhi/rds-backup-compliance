@@ -348,8 +348,6 @@ function lastCheck(pts, due, tol, cday, now){
   return out;
 }
 function lastTxt(x){
-  if (x.st === "OK") return "OK " + x.iso;
-  if (x.st === "MISSED") return x.iso ? "MISSED (last " + x.iso + ")" : "MISSED";
   return x.st;
 }
 var LAST_NA = { st: "N/A", iso: "", exp_d: null, text: "N/A" }, LAST_UNK = { st: "UNKNOWN", iso: "", exp_d: null, text: "UNKNOWN" };
@@ -456,8 +454,8 @@ function evaluate(r, cfg, now){
     if (v.st === "FAIL") gaps.push(k + " " + v.have + "/" + v.need + (counts ? ctail(k, cfg) : ((v.missing || []).length > 0 ? " missing " + mtxt(k, v) : "")));
   });
   if (wmy.weekly.st === "UNKNOWN") gaps.push("AWS Backup recovery points unreadable");
-  if (lw.st === "MISSED") gaps.push("last weekly missed (" + dshort(lw.exp_d) + ")");
-  if (lm.st === "MISSED") gaps.push("last monthly missed (" + dshort(lm.exp_d) + ")");
+  if (lw.st === "MISSED") gaps.push("latest weekly missed");
+  if (lm.st === "MISSED") gaps.push("latest monthly missed");
   var mis = rps.filter(function(p){ return p.cls === "mismatch"; });
   var sts = [daily.st]; ["weekly", "monthly", "yearly"].forEach(function(k){ if (wmy[k].st !== "OFF") sts.push(wmy[k].st); });
   var any = function(x){ return sts.indexOf(x) >= 0; };
@@ -501,7 +499,7 @@ function evaluate(r, cfg, now){
     if (fd != null) { v.full_on = dlong(fd); v.full_on_iso = diso(fd) + " " + DOW[dow(fd)]; nyd.push(kv[0] + " full on " + v.full_on); }
   });
   var row = { identifier: r.id, account_id: r.account_id, status: status, daily: daily, weekly: wmy.weekly, monthly: wmy.monthly, yearly: wmy.yearly,
-           last_weekly: lw, last_monthly: lm,
+           latest_weekly: lw, latest_monthly: lm,
            gaps: gaps.join("; "), not_yet_due: nyd.join("; "), warnings: warnings, retention_mismatch: rmt.join("; "),
            age_days: r.created_epoch == null ? null : Math.floor(age), last_automated: lastAuto, diag: diag, today: today, cday: cday,
            lastw: lastw, rps: rps };
@@ -917,7 +915,7 @@ function render(){
   var changed = [];
   Object.keys(DEFAULT_CONF).forEach(function(k){ var ch = String(conf[k]).trim() !== DEFAULT_CONF[k]; $("r_" + k).classList.toggle("chg", ch); $("d_" + k).textContent = ch ? "(default: " + (DEFAULT_CONF[k] === "" ? "empty" : DEFAULT_CONF[k]) + ")" : ""; if (ch) changed.push(k + "=" + String(conf[k]).trim()); });
   var cntMode = String(conf["check-mode"]).trim().toLowerCase() === "counts";
-  ["weekly-weekday", "monthly-rule", "tolerance-days"].forEach(function(k){ $("r_" + k).classList.toggle("ign", cntMode); $("i_" + k).textContent = cntMode ? "(ignored for the count; still used for Last weekly / Last monthly)" : ""; });
+  ["weekly-weekday", "monthly-rule", "tolerance-days"].forEach(function(k){ $("r_" + k).classList.toggle("ign", cntMode); $("i_" + k).textContent = cntMode ? "(ignored for the count; still used for Latest weekly / Latest monthly)" : ""; });
   $("confdiff").innerHTML = changed.length ? "Changed from the repo defaults: " + changed.map(function(c){ return K(c); }).join(" ") : "All conf settings are at the repo defaults.";
   $("e_line").textContent = "111111111111 | " + S.id + " | " + S.excScope + " | " + (S.excExpires || "<missing: the script refuses a line without expiry>") + " | " + S.excReason;
   if (!S.created || !S.run) { right.innerHTML = '<div class="err">Enter the cluster creation date and the report run date.</div>'; bar.innerHTML = ""; return; }
@@ -941,7 +939,7 @@ function render(){
     (cfg.check_mode === "counts" ? '<span class="pill"><b>Mode</b><span class="badge s-na">counts</span></span>' : "") +
     '<span class="pill" style="margin-left:auto;color:var(--mute)">' + esc(S.id) + ' &middot; ' + row.age_days + ' days old &middot; run ' + esc(dfull(row.today)) + '</span>';
   /* rules in effect */
-  var rules = cfg.check_mode === "counts" ? '<ul class="rules"><li><b>Check mode: counts</b>. A count of points in a window, on any weekday. ' + K("weekly-weekday") + ', ' + K("monthly-rule") + ' and ' + K("tolerance-days") + ' are ignored for the count; Last weekly and Last monthly still use them.</li>' +
+  var rules = cfg.check_mode === "counts" ? '<ul class="rules"><li><b>Check mode: counts</b>. A count of points in a window, on any weekday. ' + K("weekly-weekday") + ', ' + K("monthly-rule") + ' and ' + K("tolerance-days") + ' are ignored for the count; Latest weekly and Latest monthly still use them.</li>' +
     '<li><b>Daily</b>: at least ' + cfg.daily + ' of the last ' + cfg.daily + ' days (after creation) have an RDS automated backup, newest at most ' + cfg.daily_max_age_h + ' h old, RDS retention at least ' + cfg.daily + ' days.</li>' +
     '<li><b>Weekly</b>: at least ' + (cfg.weekly === "auto" ? Math.floor(cfg.weekly_window_days / 7) : cfg.weekly) + ' points with keep-time ' + cfg.weekly_min_days + '-' + cfg.weekly_max_days + ' days created in the last ' + cfg.weekly_window_days + ' days.</li>' +
     '<li><b>Monthly</b>: at least ' + cfg.monthly + ' points with keep-time ' + cfg.monthly_min_days + '-' + cfg.monthly_max_days + ' days created in the last ' + plural(cfg.monthly, "month") + ' (+' + MONTHLY_SLACK_DAYS + ' days slack); a catch-up point counts.</li>' +
@@ -974,9 +972,9 @@ function render(){
   /* tier cards */
   var tcards = tiers.map(function(k){
     var r = row[k], title = { daily: "Daily &middot; RDS automated backups", weekly: "Weekly &middot; AWS Backup", monthly: "Monthly &middot; AWS Backup", yearly: "Yearly &middot; AWS Backup" }[k];
-    var lastObj = (k === "weekly") ? row.last_weekly : (k === "monthly") ? row.last_monthly : null;
+    var lastObj = (k === "weekly") ? row.latest_weekly : (k === "monthly") ? row.latest_monthly : null;
     var cnt = (r.have != null && r.need != null) ? ("found <b>" + r.have + " of " + r.need + "</b>" + (r.target != null && r.target > r.need ? " <span class='hint'>(full schedule: " + r.target + ")</span>" : "")) : "";
-    if (lastObj && lastObj.text) cnt += (cnt ? " &middot; " : "") + "last: <b>" + esc(lastObj.text) + "</b>";
+    if (lastObj && lastObj.text) cnt += (cnt ? " &middot; " : "") + "latest: <b>" + esc(lastObj.text) + "</b>";
     var chips = "";
     if (row.counts && (k === "weekly" || k === "monthly") && r.st !== "N/A" && r.st !== "UNKNOWN") {
       var cp = row.diag.filter(function(x){ return x.counted && x.cls === k; });

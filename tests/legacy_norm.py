@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""Normalize report output so identity tests can ignore Last weekly / Last monthly."""
+"""Normalize report output so identity tests can ignore Latest weekly / Latest monthly."""
 import csv
 import io
 import json
 import re
 import sys
 
-NOTE = re.compile(r"(?:; )?last (?:weekly|monthly) missed \([^)]*\)")
+NOTE = re.compile(r"(?:; )?(?:last|latest) (?:weekly|monthly) missed(?: \([^)]*\))?")
+COLS = ("last_weekly", "last_monthly", "latest_weekly", "latest_monthly")
+TCOLS = ("LAST_WEEKLY", "LAST_MONTHLY", "LATEST_WEEKLY", "LATEST_MONTHLY")
 
 
 def strip_notes(s):
@@ -21,6 +23,8 @@ def walk_json(x):
         x.pop("tool_version", None)
         x.pop("last_weekly", None)
         x.pop("last_monthly", None)
+        x.pop("latest_weekly", None)
+        x.pop("latest_monthly", None)
         x.pop("gsum", None)
         if "gaps" in x:
             x["gaps"] = strip_notes(x.get("gaps") or "")
@@ -35,7 +39,7 @@ def drop_csv(text):
     if not rows:
         return text
     head = rows[0]
-    drop = {i for i, h in enumerate(head) if h in ("last_weekly", "last_monthly")}
+    drop = {i for i, h in enumerate(head) if h in COLS}
     gi = head.index("gaps") if "gaps" in head else None
     out = io.StringIO()
     w = csv.writer(out, lineterminator="\n")
@@ -57,7 +61,7 @@ def drop_text(text):
         cols = line.rstrip("\n").split("\t")
         if cols and cols[0] == "ACCOUNT":
             seen = True
-            drop = {j for j, c in enumerate(cols) if c in ("LAST_WEEKLY", "LAST_MONTHLY")}
+            drop = {j for j, c in enumerate(cols) if c in TCOLS}
             gi = cols.index("GAPS") if "GAPS" in cols else None
             cols = [c for j, c in enumerate(cols) if j not in drop]
             out.append("\t".join(cols) + ("\n" if line.endswith("\n") else ""))
@@ -83,12 +87,14 @@ def html_data(path):
     d.pop("tool_version", None)
     drop = set()
     if "csvh" in d:
-        drop = {i for i, h in enumerate(d["csvh"]) if h in ("last_weekly", "last_monthly")}
-        d["csvh"] = [h for h in d["csvh"] if h not in ("last_weekly", "last_monthly")]
+        drop = {i for i, h in enumerate(d["csvh"]) if h in COLS}
+        d["csvh"] = [h for h in d["csvh"] if h not in COLS]
     for r in d.get("rows") or []:
         r.pop("gsum", None)
         r.pop("last_weekly", None)
         r.pop("last_monthly", None)
+        r.pop("latest_weekly", None)
+        r.pop("latest_monthly", None)
         if "gaps" in r:
             r["gaps"] = strip_notes(r.get("gaps") or "")
         if drop and isinstance(r.get("csv"), list):
@@ -125,7 +131,7 @@ def main():
     versions = list(zip(sys.argv[4::2], sys.argv[5::2]))
     a, b = load(oldp, fmt, versions), load(newp, fmt, versions)
     if a != b:
-        raise SystemExit(fmt + " differs after dropping last weekly / last monthly")
+        raise SystemExit(fmt + " differs after dropping latest weekly / latest monthly")
 
 
 if __name__ == "__main__":
