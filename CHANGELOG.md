@@ -2,7 +2,9 @@
 
 Plain-English features for each published release. The What's new page is built from this file.
 
-## Unreleased
+## 1.8.3
+
+Released 30 Nov 2026 (IST).
 
 - New **Last weekly** and **Last monthly** columns (HTML, CSV, text) show whether the latest expected weekly or monthly recovery point landed: `OK 2026-11-27`, `MISSED (last 2026-11-20)`, `DUE`, `N/A` or `UNKNOWN`
 - They use the same recovery-point rules as the counts: COMPLETED or AVAILABLE points, classed by retention, on the latest `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC
