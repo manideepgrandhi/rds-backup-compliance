@@ -2,7 +2,9 @@
 
 Plain-English features for each published release. The What's new page is built from this file.
 
-## Unreleased
+## 1.8.4
+
+Released 30 Nov 2026 (IST).
 
 - **Latest weekly** and **Latest monthly** (renamed from Last weekly / Last monthly) now show only `OK`, `MISSED`, `DUE`, `N/A` or `UNKNOWN`, with no dates
 - A miss is an Issues note `latest weekly missed` or `latest monthly missed`, with no date. It still does not change Status
