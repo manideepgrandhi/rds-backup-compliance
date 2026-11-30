@@ -2,6 +2,10 @@
 
 Plain-English features for each published release. The What's new page is built from this file.
 
+## Unreleased
+
+- The exceptions file now ships as `compliance_exceptions.conf` (no `.example` suffix), with one commented example line so no exception is active. A comments-only file loads cleanly and the report is the same as before. To apply an exception, uncomment or add a line.
+
 ## 1.8.4
 
 Released 30 Nov 2026 (IST).

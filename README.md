@@ -80,7 +80,7 @@ All 44 settings, with allowed values: [the settings file](REFERENCE.md#the-setti
 - [REFERENCE.md](REFERENCE.md): the full reference. Policy, role rules, outputs, orphaned snapshots, several accounts, parallel scanning, the settings file, `keep-reports`, e-mail, exceptions, permissions, limitations, tests and technical version notes.
 - [EXAMPLES.md](EXAMPLES.md): usage examples with sample output.
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release. Also on the [What's new](https://manideepgrandhi.github.io/rds-backup-compliance/) page.
-- [compliance_exceptions.conf.example](compliance_exceptions.conf.example): template for marking approved exceptions (see [Compliance exceptions](REFERENCE.md#compliance-exceptions-v160)).
+- [compliance_exceptions.conf](compliance_exceptions.conf): approved exceptions (see [Compliance exceptions](REFERENCE.md#compliance-exceptions-v160)). The shipped file has one commented example, so no exception is active.
 - In [docs/](https://github.com/manideepgrandhi/rds-backup-compliance/tree/main/docs/):
   - [rds_compliance_simulator.html](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html): enter a creation date and backups and see how a server is marked, in `schedule` or `counts` check mode. It also has a **Settings reference** tab and a **Run examples** tab.
   - [rds_code_walkthrough.html](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_code_walkthrough.html): step-by-step walk through the code that runs and the files it uses.
