@@ -41,12 +41,12 @@ const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMP
   eq(await g.evaluate(() => ['weekly-weekday', 'monthly-rule', 'tolerance-days'].map(k => document.getElementById('r_' + k).classList.contains('ign'))), [false, false, false], 'schedule mode: nothing greyed out');
   await setMode('counts');
   eq(await g.evaluate(() => ['weekly-weekday', 'monthly-rule', 'tolerance-days'].map(k => document.getElementById('r_' + k).classList.contains('ign'))), [true, true, true], 'counts mode: weekly-weekday, monthly-rule, tolerance-days greyed');
-  eq(await g.evaluate(() => document.getElementById('i_weekly-weekday').textContent), '(ignored in counts mode)', 'counts mode: the greyed row says why');
+  eq(await g.evaluate(() => document.getElementById('i_weekly-weekday').textContent), '(ignored for the count; still used for Last weekly / Last monthly)', 'counts mode: the greyed row says why');
   eq(await g.evaluate(() => document.getElementById('r_check-mode').classList.contains('chg')), true, 'check-mode shows as changed from the default');
   // weekday / monthly-rule / tolerance have no effect in counts mode
-  const sig = () => g.evaluate(() => JSON.stringify([window.__last.row0.status, window.__last.row0.gaps, window.__last.row0.weekly.have, window.__last.row0.monthly.have]));
+  const sig = () => g.evaluate(() => JSON.stringify([window.__last.row0.status, window.__last.row0.weekly.have, window.__last.row0.monthly.have]));
   const s0 = await sig(); await g.evaluate(() => { window.__sim.setConf('weekly-weekday', 'wed'); window.__sim.setConf('monthly-rule', 'first-fri'); window.__sim.setConf('tolerance-days', '3'); }); await sleep(60);
-  eq(await sig(), s0, 'counts mode ignores weekly-weekday, monthly-rule and tolerance-days');
+  eq(await sig(), s0, 'counts mode: weekly/monthly counts ignore weekly-weekday, monthly-rule and tolerance-days');
   await setMode('schedule'); ok(await sig() !== s0, 'schedule mode does use them (different result)');
   // a bad value is refused like the script does
   await g.evaluate(() => { const o = document.getElementById('c_check-mode'); o.add(new Option('weekly', 'weekly')); o.value = 'weekly'; o.dispatchEvent(new Event('input', {bubbles: true})); }); await sleep(60);

@@ -131,6 +131,30 @@ def sched($cand; $pts; $tol; $n; $low; $cday):
 # stx(sched result): FAIL (a point missing), DUE (fewer days expected than the target: resource too young), else OK.
 def stx($c): if $c.have < $c.need then "FAIL" elif $c.need < $c.target then "DUE" else "OK" end;
 
+# last_due(month index; weekday; today): latest first-<weekday> of a month on or before today.
+def last_due($mi; $wd; $today): firstdow($mi; $wd) as $d
+  | if $d <= $today then $d else firstdow($mi - 1; $wd) end;
+# last_check(point epochs; expected day; tolerance; creation day): did the latest expected
+# weekly / monthly day land? Uses the same UTC day +/- tolerance window as sched().
+# A day still open without a point, or a day on or before creation, is DUE. Never changes Status.
+# iso is the UTC date of the newest point of that class ("" when there is none, or when DUE).
+def last_check($pts; $due; $tol; $cday):
+  (if ($pts | length) == 0 then null else ($pts | max) end) as $newest
+  | (if $newest == null then "" else ($newest | day | diso) end) as $iso
+  | any($pts[]; . >= ($due - $tol) * SECONDS_PER_DAY and . < ($due + 1 + $tol) * SECONDS_PER_DAY) as $hit
+  | ((($due + 1 + $tol) * SECONDS_PER_DAY) <= $now) as $closed
+  | if ($due <= $cday) or (($hit | not) and ($closed | not)) then {st: "DUE", iso: "", exp_d: $due}
+    elif $hit then {st: "OK", iso: $iso, exp_d: $due}
+    else {st: "MISSED", iso: $iso, exp_d: $due} end;
+# last_txt(last_check result): cell text, e.g. "OK 2026-11-27", "MISSED (last 2026-11-20)", "DUE".
+def last_txt($x):
+  if $x.st == "OK" then "OK \($x.iso)"
+  elif $x.st == "MISSED" then (if $x.iso != "" then "MISSED (last \($x.iso))" else "MISSED" end)
+  else $x.st end;
+# last_na / last_unk: N/A and UNKNOWN rows (replicas / unreadable), with the same object shape.
+def last_na: {st: "N/A", iso: "", exp_d: null, text: "N/A"};
+def last_unk: {st: "UNKNOWN", iso: "", exp_d: null, text: "UNKNOWN"};
+
 # evaluate: one resource from the data document -> one report row (status, per-schedule counts, gaps, warnings,
 # recovery point diagnostics, settings). Uses $now and $cfg; never reads AWS.
 def evaluate:
@@ -170,14 +194,14 @@ def evaluate:
   | ($mstart0 - MONTHLY_SLACK_DAYS) as $mstart
   # weekly / monthly / yearly: N/A for secondaries and replicas (daily only), UNKNOWN if recovery points are unreadable.
   # weekly candidates go back 7 days at a time from $lastw; monthly candidates are the first <weekday> of past months.
+  | ([ $rps[] | select(.class == "weekly") | .created_epoch ]) as $wp
+  | ([ $rps[] | select(.class == "monthly") | .created_epoch ]) as $mp
   | (if $r.global_role == "secondary" or $r.global_role == "replica" then
        {weekly: {st: "N/A"}, monthly: {st: "N/A"}, yearly: {st: "N/A"}}
      elif $r.backup_ok == false then
        {weekly: {st: "UNKNOWN"}, monthly: {st: "UNKNOWN"}, yearly: {st: "UNKNOWN"}}
      else
-       ([ $rps[] | select(.class == "weekly") | .created_epoch ]) as $wp
-       | ([ $rps[] | select(.class == "monthly") | .created_epoch ]) as $mp
-       | (if counts then
+       (if counts then
             # counts: weekly-class points created in the last weekly-window-days UTC days (target = weekly, or floor(window / 7) for auto);
             # expected now = whole weeks since the resource was created (closed days only), at most the target
             (if $wn == null then ($cfg.weekly_window_days / DAYS_PER_WEEK | floor) else $wn end) as $wt
@@ -208,13 +232,21 @@ def evaluate:
   # fin: add the date the full schedule will be due (full_on, shown as NOT YET DUE until) when need < target
   | def fin: if .full_d != null then . + {full_on: (.full_d | dlong), full_on_iso: (.full_d | dwk)} else . end;
   ($daily | fin) as $daily | ($wmy | map_values(fin)) as $wmy
+  # last weekly / last monthly: latest expected scheduled day (weekday / first-<day>), even in counts mode.
+  # N/A and UNKNOWN follow the weekly/monthly check; these results never go into $sts (Status is unchanged).
+  | (if $wmy.weekly.st == "N/A" then last_na elif $wmy.weekly.st == "UNKNOWN" then last_unk
+     else last_check($wp; $lastw; $tol; $cday) | . + {text: last_txt(.)} end) as $lw
+  | (if $wmy.monthly.st == "N/A" then last_na elif $wmy.monthly.st == "UNKNOWN" then last_unk
+     else last_check($mp; last_due($mi; $md; $today); $tol; $cday) | . + {text: last_txt(.)} end) as $lm
   # mtxt(schedule; result): missing days as text (months for monthly, "Sat 24 Oct" for the others)
   | def mtxt($k; $c): if $k == "monthly" then [ $c.missing[] | mlabel ] else [ $c.missing[] | dshort ] end | join(", ");
   ([ ($daily | select(.st == "FAIL") | .gap),
        (if $daily.st == "UNKNOWN" then "daily: snapshots unreadable" else empty end),
        ($wmy | to_entries[] | select(.value.st == "FAIL") | "\(.key) \(.value.have)/\(.value.need)"
           + (if counts then ctail(.key) elif (.value.missing // []) | length > 0 then " missing " + mtxt(.key; .value) else "" end)),
-       (if $wmy.weekly.st == "UNKNOWN" then "AWS Backup recovery points unreadable" else empty end) ] | join("; ")) as $gaps
+       (if $wmy.weekly.st == "UNKNOWN" then "AWS Backup recovery points unreadable" else empty end),
+       (if $lw.st == "MISSED" then "last weekly missed (\($lw.exp_d | dshort))" else empty end),
+       (if $lm.st == "MISSED" then "last monthly missed (\($lm.exp_d | dshort))" else empty end) ] | join("; ")) as $gaps
   | ([ $rps[] | select(.class == "mismatch") ]) as $mis
   # every schedule status except OFF: the overall status is decided from this list below
   | ([ $daily.st, ($wmy[] | .st | select(. != "OFF")) ]) as $sts
@@ -280,6 +312,7 @@ def evaluate:
       retention_days: $r.retention, last_automated_utc: ($last_auto | utc),
       last_automated_local: ($last_auto | loc), daily: ($daily | del(._days, .full_d)), weekly: ($wmy.weekly | del(._days, .full_d)),
       monthly: ($wmy.monthly | del(._days, .full_d)), yearly: ($wmy.yearly | del(._days, .full_d)),
+      last_weekly: $lw, last_monthly: $lm,
       status: (if any($sts[]; . == "FAIL") then "NON-COMPLIANT" elif any($sts[]; . == "UNKNOWN") then "UNKNOWN"
                elif any($sts[]; . == "DUE") then "NOT YET DUE" else "COMPLIANT" end),
       gaps: $gaps,
@@ -315,6 +348,8 @@ def gsum: . as $r
           elif $k == "daily" then (.gap | split("; ") | first)
           else "\($k) \(.have)/\(.need)" end),
       (if $r.weekly.st == "UNKNOWN" or $r.daily.st == "UNKNOWN" then "unreadable" else empty end),
+      (if ($r.last_weekly.st // "") == "MISSED" then "last weekly missed (\($r.last_weekly.exp_d | dshort))" else empty end),
+      (if ($r.last_monthly.st // "") == "MISSED" then "last monthly missed (\($r.last_monthly.exp_d | dshort))" else empty end),
       (if $r.warnings != "" then "retention warning" else empty end),
       (if ($r.retention_mismatch // "") != "" then "retention mismatch" else empty end),
       (if ($r.excess // "") != "" then "excess backups" else empty end),
@@ -373,7 +408,8 @@ def PER: ["daily","weekly","monthly"] + ycols(["yearly"]);
 # chead: header row of the compliance CSV.
 def chead: ["account_id","region","identifier","type","engine","engine_version","global_cluster","global_role","retention_days",
       "created_utc","age_days","backup_window","copy_tags_to_snapshot","last_automated_utc","last_automated_" + ($cfg.tz_label | ascii_downcase)]
-    + [ PER[] as $k | "\($k)_status", "\($k)_found", "\($k)_expected", "\($k)_target", "\($k)_missing", "\($k)_full_on" ]
+    + [ PER[] as $k | "\($k)_status", "\($k)_found", "\($k)_expected", "\($k)_target", "\($k)_missing", "\($k)_full_on",
+          (if $k == "weekly" then "last_weekly" elif $k == "monthly" then "last_monthly" else empty end) ]
     + ["status","not_yet_due","gaps","warnings","weekly_retention","monthly_retention","backup_plans",
        "retention_mismatch_count","retention_mismatch","excess_daily","excess_weekly","excess_monthly","excess",
        "over_retention_count","over_retention","counted_in_compliance_pct","pitr_enabled","pitr_since_utc","account_name"] + exc_cols;
@@ -383,7 +419,8 @@ def pcols($c): if $c.st == "N/A" or $c.st == "UNKNOWN" or $c.st == "OFF" or $c.h
 # crow: one evaluated row -> compliance CSV values in chead order.
 def crow: . as $r | [.account_id, .region, .identifier, .type, .engine, .engine_version, .global_cluster, .global_role, .retention_days,
              .created, .age_days, .settings.backup_window, .settings.copy_tags, .last_automated_utc, .last_automated_local]
-           + [ PER[] as $k | $r[$k] | pcols(.)[] ]
+           + [ PER[] as $k | ($r[$k] | pcols(.)[]),
+                 (if $k == "weekly" then $r.last_weekly.text elif $k == "monthly" then $r.last_monthly.text else empty end) ]
            + [exc_label, .not_yet_due, .gaps, .warnings, .settings.weekly_retention, .settings.monthly_retention, .settings.plans,
               .retention_mismatch_count, .retention_mismatch, .excess_counts.daily, .excess_counts.weekly, .excess_counts.monthly, .excess,
               .over_retention_count, .over_retention, (if .status == "NOT YET DUE" then "no" else "yes" end),
@@ -546,8 +583,8 @@ def osumtxt($t): "\($t.orphaned) orphaned snapshot\(if $t.orphaned == 1 then "" 
       comptxt($t),
       "Resources \($t.resources): compliant \($t.compliant)\(if $t.exceptions then " (incl. \($t.exceptions.applied) exceptions)" else "" end), non-compliant \($t.non_compliant), not yet due \($t.not_yet_due), unknown \($t.unknown)",
       "",
-      ([ "ACCOUNT", "REGION", "IDENTIFIER", "TYPE", "ROLE", "AGE_DAYS", "DAILY", "WEEKLY", "MONTHLY" ] + ycols(["YEARLY"]) + [ "STATUS", "GAPS", "WARNINGS" ] | join("\t")),
-      ($R[] | [ (if (.account_name // "") != "" then "\(.account_name) (\(.account_id))" else .account_id end), .region, .identifier, .type, .global_role, (.age_days // "" | tostring), cell(.daily), cell(.weekly), cell(.monthly) ] + ycols([cell(.yearly)])
+      ([ "ACCOUNT", "REGION", "IDENTIFIER", "TYPE", "ROLE", "AGE_DAYS", "DAILY", "WEEKLY", "LAST_WEEKLY", "MONTHLY", "LAST_MONTHLY" ] + ycols(["YEARLY"]) + [ "STATUS", "GAPS", "WARNINGS" ] | join("\t")),
+      ($R[] | [ (if (.account_name // "") != "" then "\(.account_name) (\(.account_id))" else .account_id end), .region, .identifier, .type, .global_role, (.age_days // "" | tostring), cell(.daily), cell(.weekly), .last_weekly.text, cell(.monthly), .last_monthly.text ] + ycols([cell(.yearly)])
               + [ exc_label, ([.gaps, .not_yet_due] | map(select(. != "")) | join("; ")),
                  ([ .warnings, (.retention_mismatch // "" | if . != "" then "retention mismatch: " + . else . end),
                     (.excess // "" | if . != "" then "excess backups: " + . else . end),
@@ -587,7 +624,7 @@ select,input{font-size:13px;padding:3px}table{border-collapse:collapse;margin:6p
 th{background:#f0f3f7}td.OK{background:#e6f4ea}td.FAIL{background:#fde7e7}td.DUE{background:#fff6dc}td.UNKNOWN{background:#eee}td.NA{color:#999}
 .s-COMPLIANT{color:#137333;font-weight:600}.s-NON-COMPLIANT{color:#b3261e;font-weight:600}.s-NOT-YET-DUE{color:#a56a00;font-weight:600}.s-UNKNOWN{color:#666;font-weight:600}
 td.gaps{white-space:normal}.tw{overflow-x:auto;-webkit-overflow-scrolling:touch;max-width:100%;width:100%}
-#main{table-layout:fixed;width:100%;min-width:1180px}#main th,#main td{white-space:normal;overflow-wrap:break-word;vertical-align:top;padding:5px 5px}#main .s-COMPLIANT,#main .s-NON-COMPLIANT,#main .s-NOT-YET-DUE,#main .s-UNKNOWN{white-space:nowrap}#main tr.res{cursor:pointer}#main tr.res:hover td{filter:brightness(.97)}
+#main{table-layout:fixed;width:100%;min-width:1440px}#main th,#main td{white-space:normal;overflow-wrap:break-word;vertical-align:top;padding:5px 5px}#main .s-COMPLIANT,#main .s-NON-COMPLIANT,#main .s-NOT-YET-DUE,#main .s-UNKNOWN{white-space:nowrap}#main tr.res{cursor:pointer}#main tr.res:hover td{filter:brightness(.97)}
 .car{display:inline-block;width:14px;color:#1f5fa8;font-size:11px;user-select:none}tr.open .car{transform:rotate(90deg)}tr.hl>td{background:#fff4c2!important;box-shadow:inset 0 2px 0 #e0a800,inset 0 -2px 0 #e0a800}a.bkl{font-size:11px;margin-left:4px;white-space:nowrap}.pin{background:#e8f0fb;border:1px solid #9bb8e0;border-radius:3px;padding:2px 6px;font-size:12px}.pin button{font-size:11px;padding:0 4px;margin-left:4px}.blink{margin:6px 0}.empty{background:#fff4c2;border:1px solid #e0a800;padding:8px;margin:8px 0}a:focus-visible{outline:2px solid #1f5fa8;outline-offset:1px}.miss{display:inline-block;background:#b3261e;color:#fff;border-radius:3px;font-size:10px;padding:0 4px;margin-left:3px;white-space:nowrap}
 tr.det>td{background:#fafbfd;padding:6px 10px}tr.det table{margin:4px 0;table-layout:auto}tr.det td,tr.det th{white-space:normal;font-size:12px}.det .dl{margin:2px 0}.cnt-y{color:#137333}.cnt-n{color:#b3261e}
 @media(max-width:700px){body{margin:8px;font-size:12px}.filters{width:100%;max-width:100%}.filters label{flex:1 1 calc(50% - 8px);min-width:0;max-width:100%;box-sizing:border-box}.filters select,.filters input{max-width:100%;box-sizing:border-box;min-width:0}#f-status,#f-show{min-width:9.5em}}.ytag{display:inline-block;background:#fff3c4;color:#7a5200;border:1px solid #f0d58c;border-radius:3px;padding:0 4px;margin:2px 0 0 4px;font-size:11px;white-space:nowrap}tr.yl td{background:#fffbe6}.card.pct .v{color:#1f5fa8}#f-q,#b-q{min-width:220px}.warn{background:#fff6dc;color:#7a5200;padding:1px 4px;border-radius:3px;margin-top:2px}.kv th{width:230px}.osum{background:#fff6dc;border:1px solid #f0d58c;border-radius:4px;padding:5px 9px;margin:6px 0}tr.orph td{background:#fff3f0}td.src-ORPHANED{color:#b3261e;font-weight:600}td.src-SHARED{color:#1f5fa8}h2{font-size:15px;margin:14px 0 4px}.muted{color:#777}

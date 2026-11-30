@@ -33,7 +33,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   await shot('main_table');
   const DD = await g.evaluate(() => JSON.parse(document.getElementById('data').textContent));
   const ths = await g.evaluate(() => [...document.querySelectorAll('#main thead th')].map(t => t.textContent));
-  ok(ths.includes('Created') && ths.includes('Weekly') && ths.includes('Monthly'), 'Created / Weekly / Monthly columns');
+  ok(ths.includes('Created') && ths.includes('Weekly') && ths.includes('Last weekly') && ths.includes('Monthly') && ths.includes('Last monthly'), 'Created / Weekly / Last weekly / Monthly / Last monthly columns');
   ok(DD.cfg.yearly > 0 ? ths.includes('Yearly') : !ths.includes('Yearly'), 'Yearly column only when yearly > 0 (' + DD.cfg.yearly + ')');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main td.cr')].some(t => / days$/.test(t.textContent))), 'Created cell shows age in days');
   const nydN = DD.rows.filter(r => r.status === 'NOT YET DUE').length;
@@ -41,6 +41,15 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     'NOT YET DUE rows do not repeat that in the Issues summary');
   ok(await g.evaluate(() => [...document.querySelectorAll('#f-show option')].every(o => o.value !== 'nyd' && o.textContent !== 'Not yet due')),
     'Issue dropdown has no Not yet due option');
+  ok(await g.evaluate(() => [...document.querySelectorAll('#f-show option')].some(o => o.value === 'lwmiss' && o.textContent === 'Last weekly missed')
+    && [...document.querySelectorAll('#f-show option')].some(o => o.value === 'lmmiss' && o.textContent === 'Last monthly missed')),
+    'Issue dropdown has Last weekly missed and Last monthly missed');
+  const lwN = DD.rows.filter(r => r.last_weekly && r.last_weekly.st === 'MISSED').length;
+  await sel('f-show', 'lwmiss');
+  ok((await st()).rows === lwN, 'Show: Last weekly missed (' + (await st()).rows + ' = ' + lwN + ')');
+  ok(lwN === 0 || await g.evaluate(() => [...document.querySelectorAll('#main tr.res')].every(tr => /last weekly missed/.test(tr.querySelector('td.gaps').textContent))),
+    'Show Last weekly missed: every visible row has the Issues note');
+  await sel('f-show', '');
   await sel('f-status', 'NOT YET DUE'); s = await st();
   ok(s.rows === nydN && s.rows > 0 && s.due === nydN, 'status filter NOT YET DUE (' + s.rows + ')');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].every(tr => /NOT YET DUE/.test((tr.querySelector('td[class*="s-"]') || {}).textContent || ''))), 'status filter NOT YET DUE: every visible row has that status');
@@ -94,7 +103,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   await g.click('#f-reset'); await sleep(50);
   await sel('f-status', 'NOT YET DUE'); await csvGo('#f-csv');
   const ncsv = await g.evaluate(() => window.__csv[window.__csv.length - 1]).then(t => t.replace(/^\ufeff/, '').trim().split('\r\n').map((l, i) => i ? l : l.replace(/"/g, '')));
-  ok(/,not_yet_due,/.test(ncsv[0]) && /,created_utc,age_days,/.test(ncsv[0]) && /,weekly_found,weekly_expected,weekly_target,weekly_missing,weekly_full_on,/.test(ncsv[0]) && (DD.cfg.yearly > 0) === /,yearly_status,/.test(ncsv[0]), 'filtered csv: created / age / not_yet_due, yearly only when on');
+  ok(/,not_yet_due,/.test(ncsv[0]) && /,created_utc,age_days,/.test(ncsv[0]) && /,weekly_found,weekly_expected,weekly_target,weekly_missing,weekly_full_on,last_weekly,/.test(ncsv[0]) && /,monthly_found,monthly_expected,monthly_target,monthly_missing,monthly_full_on,last_monthly,/.test(ncsv[0]) && (DD.cfg.yearly > 0) === /,yearly_status,/.test(ncsv[0]), 'filtered csv: created / age / not_yet_due / last_weekly / last_monthly, yearly only when on');
   await g.click('#f-reset'); await sleep(50);
   // v1.3.1: unfiltered HTML export == the script's CSV (same header, same cells, same quoting)
   await csvGo('#f-csv');

@@ -41,6 +41,8 @@ const sel = s => (s.st === 'N/A' || s.st === 'UNKNOWN' || s.st === 'OFF') ? {st:
 function compare(tag, real, srow) {
   eq(real.status, srow.status, tag + ' status');
   eq(real.gaps, srow.gaps, tag + ' gaps');
+  eq({st: (real.last_weekly || {}).st, text: (real.last_weekly || {}).text}, {st: (srow.last_weekly || {}).st, text: (srow.last_weekly || {}).text}, tag + ' last_weekly');
+  eq({st: (real.last_monthly || {}).st, text: (real.last_monthly || {}).text}, {st: (srow.last_monthly || {}).st, text: (srow.last_monthly || {}).text}, tag + ' last_monthly');
   eq(real.not_yet_due, srow.not_yet_due, tag + ' not_yet_due');
   eq(real.warnings, srow.warnings, tag + ' warnings');
   eq(real.retention_mismatch, srow.retention_mismatch, tag + ' retention_mismatch');
