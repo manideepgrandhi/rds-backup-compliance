@@ -143,7 +143,7 @@ All outputs show the account number, and every time is shown in UTC and IST (`--
 | Format | What you get |
 |---|---|
 | text | Console summary, with a `Compliance: 33% (2 of 6), 2 not yet due not counted` line and the yellow warnings in the WARNINGS column. |
-| csv | Compliance CSV with numeric columns per check: `<check>_status`, `_found`, `_expected`, `_target`, `_missing` (`2026-10-24 Sat; ...`) and `_full_on`, plus `last_weekly` and `last_monthly` (`OK 2026-11-27`, `MISSED (last 2026-11-20)`, `DUE`, `N/A`, `UNKNOWN`), then (v1.4.0) `retention_mismatch_count`, `retention_mismatch`, `excess_daily`, `excess_weekly`, `excess_monthly` (number over the expected maximum, blank when the check is N/A), `excess`, `over_retention_count`, `over_retention` and `counted_in_compliance_pct` (`yes`, or `no` for not yet due). No cell is a value Excel turns into a date. With `-o`, you also get `<name>_backups.csv`, which lists every manual snapshot, automated backup and AWS Backup recovery point. |
+| csv | Compliance CSV with numeric columns per check: `<check>_status`, `_found`, `_expected`, `_target`, `_missing` (`2026-10-24 Sat; ...`) and `_full_on`, plus `latest_weekly` and `latest_monthly` (`OK`, `MISSED`, `DUE`, `N/A`, `UNKNOWN`), then (v1.4.0) `retention_mismatch_count`, `retention_mismatch`, `excess_daily`, `excess_weekly`, `excess_monthly` (number over the expected maximum, blank when the check is N/A), `excess`, `over_retention_count`, `over_retention` and `counted_in_compliance_pct` (`yes`, or `no` for not yet due). No cell is a value Excel turns into a date. With `-o`, you also get `<name>_backups.csv`, which lists every manual snapshot, automated backup and AWS Backup recovery point. |
 | json | Rows and raw backups. |
 | html | Two tabs, described below. |
 
@@ -151,12 +151,12 @@ The HTML report has two tabs:
 
 - **Compliance tab:**
   - Cards: **NN% compliant (x of y)** first (not-yet-due resources are left out of the denominator and shown under it), then the totals. Cards follow the filters.
-  - Filters for account, region, type, engine, role, global cluster and status, a **Search** box (identifier, engine, region, account, AWS Backup vault or plan), and **Issue:** Points not counted (retention) / Retention mismatch / Excess backups / Holds more than retention / Last weekly missed / Last monthly missed. Use the Status filter for NOT YET DUE servers (the Building up dates in the row detail are unchanged).
+  - Filters for account, region, type, engine, role, global cluster and status, a **Search** box (identifier, engine, region, account, AWS Backup vault or plan), and **Issue:** Points not counted (retention) / Retention mismatch / Excess backups / Holds more than retention / Latest weekly missed / Latest monthly missed. Use the Status filter for NOT YET DUE servers (the Building up dates in the row detail are unchanged).
   - The **Per region** table (with a % compliant column and an "All regions" total) sits right under the filters and follows them.
   - Yellow tags in the Gaps cell for retention mismatch, excess backups and holds more than retention; the detail row gives the full text and likely causes, and mismatched recovery points are yellow rows.
-  - A Created column (date and age in days). **Last weekly** and **Last monthly** sit next to the Weekly and Monthly counts. Yearly shows only when `yearly` > 0.
+  - A Created column (date and age in days). **Latest weekly** and **Latest monthly** sit next to the Weekly and Monthly counts. Yearly shows only when `yearly` > 0.
   - Compact count cells (`4/5` with a red `1 missing` tag; hover for the dates) and a one-line Gaps summary. Fixed column widths that wrap; on a phone the table scrolls sideways and the Status and Issue filters stay on screen.
-  - Click a row (or its ▶ caret, or Enter on it) to open its detail row: full gaps, not-yet-due and warnings, a per-check table (with a Last column for weekly / monthly), and every AWS Backup recovery point with created date, retention, class, status, whether it counted and why.
+  - Click a row (or its ▶ caret, or Enter on it) to open its detail row: full gaps, not-yet-due and warnings, a per-check table (with a Latest column for weekly / monthly), and every AWS Backup recovery point with created date, retention, class, status, whether it counted and why.
   - Export CSV, which exports the filtered rows with exactly the same columns and quoting as the script's CSV.
   - Region errors, if any.
 - **Backups tab:**
@@ -441,6 +441,8 @@ tests/validate_cli.py            # checks that every field read exists in the bu
 
 Technical notes for each version, kept as they were in the README. The plain-English version of the same releases is in [CHANGELOG.md](CHANGELOG.md).
 
+- **Unreleased**
+  - Latest weekly / Latest monthly (renamed from Last weekly / Last monthly) show only `OK`, `MISSED`, `DUE`, `N/A` or `UNKNOWN`, with no dates. A miss is an Issues note `latest weekly missed` or `latest monthly missed` (no date) and does not change Status. The Issue filter options are renamed to match. CSV headers are `latest_weekly` and `latest_monthly`.
 - **1.8.3**
   - Last weekly / Last monthly columns (HTML, CSV, text) report whether the latest expected weekly or monthly recovery point landed (`OK 2026-11-27`, `MISSED (last 2026-11-20)`, `DUE`, `N/A`, `UNKNOWN`). Same recovery-point rules as the existing counts: COMPLETED / AVAILABLE, classed by retention, on the latest `weekly-weekday` / `monthly-rule` day, within `tolerance-days`, UTC days. A miss is an Issues note only and does not change Status. The Issue filter adds Last weekly missed and Last monthly missed. No new conf keys. In `counts` mode those schedule settings are still ignored for the count, but the Last columns keep using them.
 - **1.8.2**

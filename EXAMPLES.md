@@ -441,13 +441,13 @@ Turn it on for good in the conf (`check-mode=counts`), or for one run with `--ch
   check-mode                 counts                         CLI
 ```
 
-### 12. Last weekly and Last monthly columns
+### 12. Latest weekly and Latest monthly columns
 
-Two new columns sit next to the Weekly and Monthly counts (HTML, CSV and text). They use the same recovery points as those counts (COMPLETED or AVAILABLE, classed by retention) and check only the latest expected `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC. A miss is an Issues note such as `last weekly missed (Sat 21 Nov)`; it does not change Status. Replicas show `N/A`, unreadable points show `UNKNOWN`, and a young server or an open tolerance window shows `DUE`. There are no new conf keys. The HTML Issue filter adds "Last weekly missed" and "Last monthly missed".
+Two columns sit next to the Weekly and Monthly counts (HTML, CSV and text): **Latest weekly** and **Latest monthly**. They use the same recovery points as those counts (COMPLETED or AVAILABLE, classed by retention) and check only the latest expected `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC. The cell is only `OK`, `MISSED`, `DUE`, `N/A` or `UNKNOWN` (no dates). A miss is an Issues note `latest weekly missed` or `latest monthly missed`, with no date; it does not change Status. Replicas show `N/A`, unreadable points show `UNKNOWN`, and a young server or an open tolerance window shows `DUE`. There are no new conf keys. The HTML Issue filter options are "Latest weekly missed" and "Latest monthly missed".
 
-CSV cells are text (`OK 2026-11-21`, `MISSED (last 2026-11-23)`), never a bare date, so Excel does not convert them.
+CSV headers are `latest_weekly` and `latest_monthly`. Cells are a status word only, so Excel does not convert them.
 
-In `counts` mode the weekday, rule and tolerance stay ignored for the count, but Last weekly and Last monthly still use them. That is the case these columns are for: a Monday rerun can make the weekly count 4/4 COMPLIANT while Last weekly stays MISSED.
+In `counts` mode the weekday, rule and tolerance stay ignored for the count, but Latest weekly and Latest monthly still use them. That is the case these columns are for: a Monday rerun can make the weekly count 4/4 COMPLIANT while Latest weekly stays MISSED.
 
 Both samples are real output of the same data on Thursday 26 Nov 2026 (the Saturday 21 Nov job of `shop-aurora-mysql` failed; an on-demand 30-day point was taken on Monday 23 Nov). Rows and columns are cut; tab separated:
 
@@ -455,24 +455,24 @@ Both samples are real output of the same data on Thursday 26 Nov 2026 (the Satur
 ./rds_backup_compliance_report.sh -P prod -r us-east-1 -F text --check-mode schedule | cut -f3,7-13
 ```
 ```text
-IDENTIFIER	DAILY	WEEKLY	LAST_WEEKLY	MONTHLY	LAST_MONTHLY	STATUS	GAPS
-billing-aurora-mysql	7/7	3/4 · missing Sat 14 Nov	OK 2026-11-21	12/12	OK 2026-11-01	NON-COMPLIANT	weekly 3/4 missing Sat 14 Nov
+IDENTIFIER	DAILY	WEEKLY	LATEST_WEEKLY	MONTHLY	LATEST_MONTHLY	STATUS	GAPS
+billing-aurora-mysql	7/7	3/4 · missing Sat 14 Nov	OK	12/12	OK	NON-COMPLIANT	weekly 3/4 missing Sat 14 Nov
 fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	DUE	0/0 so far (target 12)	DUE	NOT YET DUE	daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027
-orders-aurora-pg15	7/7	4/4	OK 2026-11-21	12/12	OK 2026-11-01	COMPLIANT	
-shop-aurora-mysql	7/7	3/4 · missing Sat 21 Nov	MISSED (last 2026-11-23)	12/12	OK 2026-11-01	NON-COMPLIANT	weekly 3/4 missing Sat 21 Nov; last weekly missed (Sat 21 Nov)
+orders-aurora-pg15	7/7	4/4	OK	12/12	OK	COMPLIANT	
+shop-aurora-mysql	7/7	3/4 · missing Sat 21 Nov	MISSED	12/12	OK	NON-COMPLIANT	weekly 3/4 missing Sat 21 Nov; latest weekly missed
 ```
 ```bash
 ./rds_backup_compliance_report.sh -P prod -r us-east-1 -F text --check-mode counts | cut -f3,7-13
 ```
 ```text
-IDENTIFIER	DAILY	WEEKLY	LAST_WEEKLY	MONTHLY	LAST_MONTHLY	STATUS	GAPS
-billing-aurora-mysql	7/7	3/4	OK 2026-11-21	12/12	OK 2026-11-01	NON-COMPLIANT	weekly 3/4 in last 30d
+IDENTIFIER	DAILY	WEEKLY	LATEST_WEEKLY	MONTHLY	LATEST_MONTHLY	STATUS	GAPS
+billing-aurora-mysql	7/7	3/4	OK	12/12	OK	NON-COMPLIANT	weekly 3/4 in last 30d
 fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	DUE	0/0 so far (target 12)	DUE	NOT YET DUE	daily full on 28 Nov 2026; weekly full on 20 Dec 2026; monthly full on 01 Dec 2027
-orders-aurora-pg15	7/7	4/4	OK 2026-11-21	12/12	OK 2026-11-01	COMPLIANT	
-shop-aurora-mysql	7/7	4/4	MISSED (last 2026-11-23)	12/12	OK 2026-11-01	COMPLIANT	last weekly missed (Sat 21 Nov)
+orders-aurora-pg15	7/7	4/4	OK	12/12	OK	COMPLIANT	
+shop-aurora-mysql	7/7	4/4	MISSED	12/12	OK	COMPLIANT	latest weekly missed
 ```
 
-`billing-aurora-mysql` is missing an older Saturday, so the weekly count is 3/4, but Last weekly is `OK 2026-11-21` because the latest Saturday did land. `shop-aurora-mysql` missed that latest Saturday: in `schedule` mode it stays NON-COMPLIANT (`weekly 3/4 missing Sat 21 Nov`, plus the last-weekly note). In `counts` mode the Monday point brings the count back to 4/4 and Status is COMPLIANT; Last weekly stays `MISSED (last 2026-11-23)` and Issues is only `last weekly missed (Sat 21 Nov)`. `fresh-pg` is still building up, so both Last columns are `DUE` and there is no last-missed note. The date in an OK or MISSED cell is the UTC day of the newest weekly or monthly point.
+`billing-aurora-mysql` is missing an older Saturday, so the weekly count is 3/4, but Latest weekly is `OK` because the latest Saturday did land. `shop-aurora-mysql` missed that latest Saturday: in `schedule` mode it stays NON-COMPLIANT (`weekly 3/4 missing Sat 21 Nov`, plus `latest weekly missed`). In `counts` mode the Monday point brings the count back to 4/4 and Status is COMPLIANT; Latest weekly stays `MISSED` and Issues is only `latest weekly missed`. `fresh-pg` is still building up, so both Latest columns are `DUE` and there is no latest-missed note.
 
 ## v1.3.0
 

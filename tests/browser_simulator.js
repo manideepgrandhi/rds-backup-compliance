@@ -41,7 +41,7 @@ const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMP
   eq(await g.evaluate(() => ['weekly-weekday', 'monthly-rule', 'tolerance-days'].map(k => document.getElementById('r_' + k).classList.contains('ign'))), [false, false, false], 'schedule mode: nothing greyed out');
   await setMode('counts');
   eq(await g.evaluate(() => ['weekly-weekday', 'monthly-rule', 'tolerance-days'].map(k => document.getElementById('r_' + k).classList.contains('ign'))), [true, true, true], 'counts mode: weekly-weekday, monthly-rule, tolerance-days greyed');
-  eq(await g.evaluate(() => document.getElementById('i_weekly-weekday').textContent), '(ignored for the count; still used for Last weekly / Last monthly)', 'counts mode: the greyed row says why');
+  eq(await g.evaluate(() => document.getElementById('i_weekly-weekday').textContent), '(ignored for the count; still used for Latest weekly / Latest monthly)', 'counts mode: the greyed row says why');
   eq(await g.evaluate(() => document.getElementById('r_check-mode').classList.contains('chg')), true, 'check-mode shows as changed from the default');
   // weekday / monthly-rule / tolerance have no effect in counts mode
   const sig = () => g.evaluate(() => JSON.stringify([window.__last.row0.status, window.__last.row0.weekly.have, window.__last.row0.monthly.have]));
