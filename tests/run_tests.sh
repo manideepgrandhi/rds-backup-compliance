@@ -891,6 +891,45 @@ em em_both2 both 0 fleet -P prod -r us-east-1 -F json "${A2[@]}"; has em_both2.c
 em em_stdout sendmail 0 fleet -P prod -r us-east-1 -F html "${A2[@]}"; has em_stdout.cap body 'filename="backup_compliance_[0-9]{4}-[0-9]{2}-[0-9]{2}\.html"'
 # exceptions that cover every NON-COMPLIANT server count as compliant: no e-mail with alert-on=noncompliant
 em em_exc mailx 0 fleet -P prod -A -F json --exceptions "$EX/all.conf" "${A2[@]}"; chk "exceptions applied: no e-mail" test ! -e "$OUT/em_exc.cap.args"
+# exception list at the top of the e-mail (before the NON-COMPLIANT table), whenever an exceptions file is in use.
+# Re-apply the v1.6.0 expiry clock: later tests unset RDS_BCR_EXC_NOW, and ok.conf dates are relative to 2026-10-03.
+export RDS_BCR_EXC_NOW=1791000000
+em em_exc_list mailx 0 fleet -P prod -A -F json --exceptions "$EX/ok.conf" "${A2[@]}"
+has em_exc_list.cap body '^Exception servers \(4\):$'
+has em_exc_list.cap body '3 applied \(counted as compliant\); expiring soon or no longer needed: 2; expired: 1'
+has em_exc_list.cap body 'legacy-mysql until 2027-03-31, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
+has em_exc_list.cap body 'orders-aurora-pg15 until 2027-01-01, actual COMPLIANT \[no longer needed\]: <b>Old</b> migration window'
+has em_exc_list.cap body 'reports-pg until 2026-10-03, actual NON-COMPLIANT \[expiring soon\]: Vendor app freeze \| ticket A\|B'
+has em_exc_list.cap body 'shop-dr-mysql until 2026-10-02, actual .*, EXPIRED \(evaluated normally\): =DR rebuild'
+has em_exc_list.cap body 'line 7: 111111111111 gone-db matched no server'
+chk "exc list sits above the NON-COMPLIANT table (text)" python3 -c "t=open('$OUT/em_exc_list.cap.body',encoding='utf-8').read(); a=t.find('Exception servers'); b=t.find('NON-COMPLIANT servers'); assert a>=0 and b>a, (a,b)"
+hasnt em_mailx.cap body 'Exception servers'
+em em_exc_html sendmail 0 fleet -P prod -A -F json --exceptions "$EX/ok.conf" "${A2[@]}"
+has em_exc_html.cap body 'Exception servers \(4\)'
+has em_exc_html.cap body '3 applied \(counted as compliant\); expiring soon or no longer needed: 2; expired: 1'
+has em_exc_html.cap body 'legacy-mysql until 2027-03-31, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
+has em_exc_html.cap body '&lt;b&gt;Old&lt;/b&gt; migration window'
+has em_exc_html.cap body 'line 7: 111111111111 gone-db matched no server'
+chk "HTML part escapes <b> in the exception reason (text fallback may keep it)" python3 -c "
+from email import policy
+from email.parser import BytesParser
+from pathlib import Path
+msg=BytesParser(policy=policy.default).parsebytes(Path('$OUT/em_exc_html.cap.body').read_bytes())
+html=''
+for part in msg.walk():
+    if part.get_content_type()=='text/html':
+        body=part.get_content()
+        html=body if isinstance(body,str) else body.decode()
+        break
+assert html, 'no HTML part'
+assert '<b>Old</b>' not in html and '&lt;b&gt;Old&lt;/b&gt;' in html, html[html.find('Old')-40:html.find('Old')+40] if 'Old' in html else 'Old missing'
+"
+chk "exc list sits above the NON-COMPLIANT table (HTML)" python3 -c "t=open('$OUT/em_exc_html.cap.body',encoding='utf-8').read(); a=t.find('Exception servers'); b=t.find('NON-COMPLIANT servers'); assert a>=0 and b>a, (a,b)"
+em em_exc_always mailx 0 fleet -P prod -A -F json --exceptions "$EX/all.conf" "${A2[@]}" --alert-on always
+has em_exc_always.cap body '^Exception servers \('
+has em_exc_always.cap body '^No NON-COMPLIANT servers\.$'
+chk "exc list sits above 'No NON-COMPLIANT servers' when all are excepted" python3 -c "t=open('$OUT/em_exc_always.cap.body',encoding='utf-8').read(); a=t.find('Exception servers'); b=t.find('No NON-COMPLIANT servers.'); assert a>=0 and b>a, (a,b)"
+unset RDS_BCR_EXC_NOW
 # AWS errors (UNKNOWN rows / failed regions) send even with 0 NON-COMPLIANT
 em em_err mailx 0 backupdeny -P prod -r us-east-1 -i orders-aurora-pg15 -F json "${A2[@]}"
 has em_err.cap args '^\[rds_backup_compliance\] ERRORS: 0 non-compliant of 1'; has em_err.cap body '^UNKNOWN \(an AWS call failed\) \(1\):$'; has em_err.cap body '^Region errors \(1\):$'

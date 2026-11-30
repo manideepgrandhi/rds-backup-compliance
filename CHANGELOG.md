@@ -4,7 +4,10 @@ Plain-English features for each published release. The What's new page is built 
 
 ## Unreleased
 
+- In the HTML report, `COMPLIANT (EXCEPTION)` and the actual status now wrap inside the Status cell, so they no longer run into the Gaps column on a narrow window. Ordinary statuses stay on one line. The Status column is a little wider when an exceptions file is in use.
+- The alert e-mail lists exception servers at the top (account, server, expiry, actual status, flag if any, and reason), then any unmatched lines, before the NON-COMPLIANT table. This appears whenever an exceptions file is in use, in both the HTML and the text body. No new conf setting.
 - The exceptions file now ships as `compliance_exceptions.conf` (no `.example` suffix), with one commented example line so no exception is active. A comments-only file loads cleanly and the report is the same as before. To apply an exception, uncomment or add a line.
+
 
 ## 1.8.4
 
