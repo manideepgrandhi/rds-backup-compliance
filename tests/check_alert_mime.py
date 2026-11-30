@@ -84,11 +84,12 @@ def check_escape(jq_file: Path) -> None:
     doc = {
         "totals": {
             "resources": 1,
-            "compliant": 0,
+            "compliant": 1,
             "non_compliant": 1,
             "not_yet_due": 0,
             "unknown": 0,
-            "compliance": {"pct": 0, "compliant": 0, "of": 1},
+            "compliance": {"pct": 50, "compliant": 1, "of": 2},
+            "exceptions": {"applied": 1, "attention": 0, "expired": 0, "unmatched": [{"line": 4, "account": "111111111111", "identifier": "<gone>"}]},
         },
         "accounts": [{"account": "111111111111", "name": "prod-payments"}],
         "regions": [],
@@ -101,7 +102,21 @@ def check_escape(jq_file: Path) -> None:
                 "identifier": "<img src=x onerror=alert(1)>",
                 "engine": "postgres",
                 "gaps": "weekly 0/1 missing <Sat>",
-            }
+            },
+            {
+                "status": "COMPLIANT",
+                "actual_status": "NON-COMPLIANT",
+                "exception": "yes",
+                "exception_expires": "2026-12-31",
+                "exception_flag": "",
+                "exception_reason": "freeze <b>q1</b>",
+                "account_id": "111111111111",
+                "account_name": "prod-payments",
+                "region": "us-east-1",
+                "identifier": "legacy-mysql",
+                "engine": "mysql",
+                "gaps": "",
+            },
         ],
     }
     html = subprocess.check_output(
@@ -126,10 +141,12 @@ def check_escape(jq_file: Path) -> None:
         input=json.dumps(doc),
         text=True,
     )
-    if "<img" in html:
-        raise SystemExit("raw <img tag leaked into the e-mail body")
+    if "<img" in html or "<b>q1</b>" in html or "<gone>" in html:
+        raise SystemExit("raw HTML leaked into the e-mail body")
     if "&lt;img src=x onerror=alert(1)&gt;" not in html or "&lt;Sat&gt;" not in html:
         raise SystemExit("expected escaped identifier / gaps not found")
+    if "freeze &lt;b&gt;q1&lt;/b&gt;" not in html or "line 4: 111111111111 &lt;gone&gt; matched no server" not in html:
+        raise SystemExit("expected escaped exception reason / unmatched identifier not found")
     print("escape ok")
 
 

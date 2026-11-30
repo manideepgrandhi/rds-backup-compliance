@@ -63,6 +63,50 @@ def text_table($title; $rows):
        ($d[] | . as $r | ($ix | map(. as $i | $r[$i] | rpad($w[$i])) | join("  "))),
        "")
   end;
+def exc_on: .totals.exceptions != null;
+# One line: account, server, expiry, actual status, flag (if any), reason.
+# Expired entries keep the text-report wording "EXPIRED (evaluated normally)".
+def exc_items: [.rows[]? | select((.exception // "no") != "no")];
+def exc_flag:
+  if .exception == "expired" then ", EXPIRED (evaluated normally)"
+  elif (.exception_flag // "") != "" then " [\(.exception_flag)]"
+  else "" end;
+def exc_line:
+  "\(lab) \(.identifier) until \(.exception_expires), actual \(.actual_status)\(exc_flag): \(.exception_reason)";
+def exc_counts_line:
+  .totals.exceptions as $e
+  | "\($e.applied) applied (counted as compliant)"
+    + (if ($e.attention // 0) > 0 then "; expiring soon or no longer needed: \($e.attention)" else "" end)
+    + (if ($e.expired // 0) > 0 then "; expired: \($e.expired)" else "" end);
+def exc_unmatched:
+  [(.totals.exceptions.unmatched // [])[] | "line \(.line): \(.account) \(.identifier) matched no server"];
+def text_exc:
+  if exc_on | not then empty else
+    (exc_items | length) as $n
+    | ("Exception servers (\($n)):",
+       exc_counts_line,
+       (exc_items[] | "  " + exc_line),
+       (exc_unmatched[] | "  " + .),
+       "")
+  end;
+def html_exc:
+  if exc_on | not then "" else
+    exc_items as $xs
+    | exc_unmatched as $u
+    | "<tr><td style=\"padding:8px 20px 16px;font-size:14px;line-height:1.5;\">\n"
+    + "<div style=\"font-weight:700;margin-bottom:4px;\">Exception servers (\($xs | length))</div>\n"
+    + "<div style=\"font-size:12px;color:#667085;margin-bottom:8px;\">\(exc_counts_line | @html)</div>\n"
+    + (if ($xs | length) == 0 and ($u | length) == 0 then
+         "<div>No exception servers in this report.</div>\n"
+       else
+         ($xs | map("<div style=\"margin:0 0 4px;\">\(exc_line | @html)</div>") | join("\n"))
+         + (if ($u | length) > 0 then
+             "\n" + ($u | map("<div style=\"font-size:12px;color:#667085;margin:4px 0 0;\">\(. | @html)</div>") | join("\n"))
+           else "" end)
+         + "\n"
+       end)
+    + "</td></tr>\n"
+  end;
 def text_body:
   status_word as $st
   | ("RDS backup compliance: \($st)",
@@ -71,6 +115,7 @@ def text_body:
      "Accounts: \(acct_list)",
      counts_text,
      "",
+     text_exc,
      (if (nc_rows | length) == 0 and (un_rows | length) == 0 and (re_rows | length) == 0 then
         "No NON-COMPLIANT servers."
       else empty end),
@@ -133,6 +178,7 @@ def html_body:
      + (if (.totals.exceptions.applied // 0) > 0 then " Includes \(.totals.exceptions.applied) exception(s)." else "" end)
      + "</div>\n"
      + "</td></tr>\n"
+     + html_exc
      + (if (nc_rows | length) == 0 and (un_rows | length) == 0 and (re_rows | length) == 0 then
          "<tr><td style=\"padding:8px 20px 16px;font-size:14px;\">No NON-COMPLIANT servers.</td></tr>\n"
        else

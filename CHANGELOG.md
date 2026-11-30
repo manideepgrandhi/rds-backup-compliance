@@ -2,6 +2,10 @@
 
 Plain-English features for each published release. The What's new page is built from this file.
 
+## Unreleased
+
+- The alert e-mail lists exception servers at the top (account, server, expiry, actual status, flag if any, and reason), then any unmatched lines, before the NON-COMPLIANT table. This appears whenever an exceptions file is in use, in both the HTML and the text body. No new conf setting.
+
 ## 1.8.4
 
 Released 30 Nov 2026 (IST).
