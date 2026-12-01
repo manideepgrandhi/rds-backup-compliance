@@ -143,7 +143,7 @@ All outputs show the account number, and every time is shown in UTC and IST (`--
 | Format | What you get |
 |---|---|
 | text | Console summary, with a `Compliance: 33% (2 of 6), 2 not yet due not counted` line and the yellow warnings in the WARNINGS column. |
-| csv | Compliance CSV with numeric columns per check: `<check>_status`, `_found`, `_expected`, `_target`, `_missing` (`2026-10-24 Sat; ...`) and `_full_on`, plus `latest_weekly` and `latest_monthly` (`OK`, `MISSED`, `DUE`, `N/A`, `UNKNOWN`), then (v1.4.0) `retention_mismatch_count`, `retention_mismatch`, `excess_daily`, `excess_weekly`, `excess_monthly` (number over the expected maximum, blank when the check is N/A), `excess`, `over_retention_count`, `over_retention` and `counted_in_compliance_pct` (`yes`, or `no` for not yet due). No cell is a value Excel turns into a date. With `-o`, you also get `<name>_backups.csv`, which lists every manual snapshot, automated backup and AWS Backup recovery point. |
+| csv | Compliance CSV with numeric columns per check: `<check>_status`, `_found`, `_expected`, `_target`, `_missing` (`2026-10-24 Sat; ...`) and `_full_on`, plus `latest_weekly` and `latest_monthly` (`OK`, `MISSED`, `DUE`, `N/A`, `UNKNOWN`), then (v1.4.0) `retention_mismatch_count`, `retention_mismatch`, `excess_daily`, `excess_weekly`, `excess_monthly` (number over the expected maximum, blank when the check is N/A), `excess`, `over_retention_count`, `over_retention` and `counted_in_compliance_pct` (`yes`, or `no` for not yet due). No cell is a value Excel turns into a date. Account IDs that start with 0 are written as `="011111111111"` so Excel keeps the leading zeros. With `-o`, you also get `<name>_backups.csv`, which lists every manual snapshot, automated backup and AWS Backup recovery point. |
 | json | Rows and raw backups. |
 | html | Two tabs, described below. |
 
@@ -516,7 +516,7 @@ Technical notes for each version, kept as they were in the README. The plain-Eng
   - No new AWS calls or permissions. Saved data from v1.2.1 and v1.3.x still merges and gets the new checks.
 
 - **1.3.1**
-  - CSV: the `x/y` text cells are replaced by numeric columns per check (`daily_status`, `daily_found`, `daily_expected`, `daily_target`, `daily_missing`, `daily_full_on`, then weekly, monthly, and yearly when on). Dates are written as `2026-10-24 Sat`, so Excel never turns a cell into a date. The HTML Export CSV produces the identical file.
+  - CSV: the `x/y` text cells are replaced by numeric columns per check (`daily_status`, `daily_found`, `daily_expected`, `daily_target`, `daily_missing`, `daily_full_on`, then weekly, monthly, and yearly when on). Dates are written as `2026-10-24 Sat`, so Excel never turns a cell into a date. Account IDs that start with 0 are written as `="011111111111"` so Excel keeps the leading zeros. The HTML Export CSV produces the identical file.
   - HTML: compact count cells with a red `N missing` tag and tooltip, a one-line Gaps summary, and an expandable detail row (click the row or caret). Fixed column widths that wrap on desktop and mobile.
   - Recovery-point diagnostics: every AWS Backup recovery point of a resource is listed (date, retention, class, counted or not, and why) in the detail row and in the JSON (`recovery_points`).
   - Weekly fixes: recovery points without `CalculatedLifecycle` now use `Lifecycle.DeleteAfterDays`; status `AVAILABLE` counts like `COMPLETED`; continuous (PITR) recovery points are never counted as snapshots; resource ARNs match case-insensitively.
