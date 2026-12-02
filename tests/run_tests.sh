@@ -50,6 +50,9 @@ rowt() { jq -e --arg i "$2" ".rows[] | select(.identifier == \$i) | $3" "$OUT/$1
            || bad "$1 $2: $3 (got $(jq -c --arg i "$2" '.rows[] | select(.identifier == $i) | {status, gaps, global_role}' "$OUT/$1.out" 2>/dev/null))"; }
 ncalls() { wc -l <"$MOCK_LOG" 2>/dev/null | tr -d ' ' || echo 0; }
 
+echo "== csv excel text for leading-zero account IDs"
+chk "csv excel text (jq csvrow and page JS csvAll)" python3 "$HERE/check_csv_excel.py"
+
 echo "== CLI"
 t version 0 fleet --version; has version out '1\.8\.5'
 t help 0 fleet --help; has help out 'list-recovery-points-by-backup-vault'; has help out 'weekly-days'

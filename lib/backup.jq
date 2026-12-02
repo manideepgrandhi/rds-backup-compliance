@@ -424,9 +424,17 @@ def crow: . as $r | [.account_id, .region, .identifier, .type, .engine, .engine_
               (if .pitr.on then "yes" else "no" end), .pitr.since, (.account_name // "")] + [exc_cols[] as $c | $r[$c] // ""];
 # cstr: values -> strings (null -> "").
 def cstr: map(if . == null then "" else tostring end);
-# csvrow: values -> one CSV line; a leading = + @ - gets a ' so spreadsheets do not run it as a formula.
-def csvrow: map(if . == null then "" else tostring end
-                | if test("^[=+@-]") then "'" + . else . end) | @csv;   # formula-injection guard
+# csvcell: one CSV value as a string. All-digit values with a leading zero (e.g. AWS
+# account ID 011111111111) become ="..." so Excel keeps the zeros. Other cells that
+# start with = + @ - get a ' so spreadsheets do not run them as a formula. The wrap
+# is applied first so the guard does not prefix the ="..." form.
+def csvcell:
+  if . == null then "" else tostring end
+  | if test("^0[0-9]+$") then "=\"\(.)\""
+    elif test("^[=+@-]") then "'" + .
+    else . end;
+# csvrow: values -> one CSV line (script --format csv and the HTML export use this).
+def csvrow: map(csvcell) | @csv;
 # rows: evaluate every resource, add the account name, apply exceptions, sort (account, global cluster group, region, id).
 def rows: anmap as $an | [ .resources[] | evaluate | . + {account_name: ($an[.account_id] // "")} | if exc_on then exc_apply else . end ]
   | sort_by(
