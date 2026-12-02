@@ -8,7 +8,15 @@ HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 SCRIPT="$HERE/../rds_backup_compliance_report.sh"
 OUT="$(mktemp -d /tmp/rbc_tests.XXXXXX)"; KEEP=0; [[ "${1:-}" == -k ]] && KEEP=1
 PASS=0; FAIL=0
-export MOCK_LOG="$OUT/aws_calls.jsonl" PATH="$HERE/mock:$PATH" PYTHONDONTWRITEBYTECODE=1
+# Fixed test clock: 26 Nov 2026 12:00 UTC (the same instant the check-mode section already uses as CM_FN).
+# MOCK_NOW freezes snapshot / recovery-point times in the mock; the date shim freezes the script's
+# `date +%s` (the script has no RDS_BCR_NOW). Together the suite does not depend on today's date.
+export FAKE_NOW=1795694400
+export MOCK_NOW="$FAKE_NOW"
+DATE_SHIM="$OUT/dateshim"; mkdir -p "$DATE_SHIM"
+printf '%s\n' '#!/usr/bin/env bash' 'for a in "$@"; do case "$a" in -d|-d*|--date*) exec /bin/date "$@" ;; esac; done' 'exec /bin/date -d "@${FAKE_NOW:?}" "$@"' >"$DATE_SHIM/date"
+chmod +x "$DATE_SHIM/date"
+export MOCK_LOG="$OUT/aws_calls.jsonl" PATH="$HERE/mock:$DATE_SHIM:$PATH" PYTHONDONTWRITEBYTECODE=1
 unset AWS_REGION AWS_DEFAULT_REGION AWS_PROFILE MOCK_DEFAULT_REGION MOCK_SCENARIO
 export AWS_ACCESS_KEY_ID=fake AWS_SECRET_ACCESS_KEY=fake AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null \
        AWS_EC2_METADATA_DISABLED=true AWS_ENDPOINT_URL=http://127.0.0.1:9 TMPDIR="$OUT"
@@ -85,7 +93,7 @@ rowt fleet orders-aurora-pg15 '.automated == 7'          # the awsbackup-type sn
 rowt fleet orders-aurora-pg15 '.manual == 4'
 rowt fleet legacy-mysql '.manual == 2'
 rowt fleet billing-aurora-mysql '.status == "NON-COMPLIANT" and (.gaps | test("^weekly [34]/[45] missing Sat [0-9]{2} [A-Z][a-z]{2}$"))'
-SAT1="$(jq -rn 'now / 86400 | floor | . - ((. + 4) % 7 - 6 + 7) % 7 | if (. * 86400 + 5 * 3600) > now then . - 7 else . end | . - 7 | . * 86400 | strftime("Sat %d %b")')"
+SAT1="$(jq -rn --argjson now "$FAKE_NOW" '$now / 86400 | floor | . - ((. + 4) % 7 - 6 + 7) % 7 | if (. * 86400 + 5 * 3600) > $now then . - 7 else . end | . - 7 | . * 86400 | strftime("Sat %d %b")')"
 rowt fleet billing-aurora-mysql ".weekly.st == \"FAIL\" and (.gaps | endswith(\"$SAT1\"))"
 chk "billing weekly cell lists the missing Saturday" bash -c "jq -e '.rows[] | select(.identifier == \"billing-aurora-mysql\")' '$OUT/fleet.out' >/dev/null"
 rowt fleet billing-aurora-mysql '.latest_weekly.st == "OK" and .latest_weekly.text == "OK" and ((.gaps // "") | test("latest weekly missed") | not)'
@@ -93,7 +101,7 @@ rowt fleet orders-aurora-pg15 '.latest_weekly.st == "OK" and .latest_monthly.st 
 rowt fleet orders-dr-pg15 '.latest_weekly.st == "N/A" and .latest_monthly.st == "N/A" and .latest_weekly.text == "N/A"'
 rowt fleet new-aurora-pg16 '.status == "NOT YET DUE" and .daily.st == "OK" and .weekly.st == "DUE" and .monthly.st == "DUE" and .gaps == "" and .age_days == 20'
 rowt fleet new-aurora-pg16 '.weekly.have == .weekly.need and .weekly.need < .weekly.target and (.not_yet_due | test("^weekly full on [0-9]{2} [A-Z][a-z]{2} 20[0-9]{2}; monthly full on "))'
-FULL7="$(date -u -d '+2 days' '+%d %b %Y')"; FULLW="$(date -u -d '+10 days' '+%d %b %Y')"
+FULL7="$(date -u -d "@$((FAKE_NOW + 2*86400))" '+%d %b %Y')"; FULLW="$(date -u -d "@$((FAKE_NOW + 10*86400))" '+%d %b %Y')"
 rowt fleet new-aurora-pg16 ".weekly.full_on == \"$FULLW\""
 rowt fleet fresh-pg ".status == \"NOT YET DUE\" and .daily.st == \"DUE\" and .daily.target == 7 and .daily.have == .daily.need and (.daily.need | . == 4 or . == 5) and .daily.full_on == \"$FULL7\" and .age_days == 5"
 rowt fleet fresh-pg '.monthly.need <= 1 and .monthly.target == 12 and .monthly.st == "DUE"'
@@ -209,7 +217,7 @@ rows = json.loads(html[i + len(start):j])["rows"]
 nyd = [r for r in rows if r.get("status") == "NOT YET DUE"]
 assert nyd, "no NOT YET DUE rows"
 g = {r["identifier"]: r.get("gsum") or "" for r in nyd}
-assert g.get("fresh-pg") == "retention mismatch", g
+assert g.get("fresh-pg") == "", g   # no Issues row at the frozen clock; due dates stay in not_yet_due
 assert g.get("new-aurora-pg16") == "retention mismatch · holds more than retention", g
 assert all("not yet due" not in (r.get("gsum") or "").lower() for r in rows), g
 assert all("full on" in (r.get("not_yet_due") or "") for r in nyd)
@@ -289,8 +297,8 @@ t hdrcfg 0 fleet -P prod -r us-east-1 --daily 9 --weekly 3 --weekly-retention-da
 t tol1 0 fleet -P nonprod -r ap-south-1 -F json; rowt tol1 hr-aurora-pg '.status == "COMPLIANT" and .weekly.st == "OK"'
 rowt tol1 payroll-sqlserver '.status == "NON-COMPLIANT" and (.gaps | test("^monthly 10/12 missing [A-Z][a-z]{2} 20[0-9]{2}, [A-Z][a-z]{2} 20[0-9]{2}$"))'
 rowt tol1 payroll-sqlserver '.settings.plans == "1a2b3c4d-plan / rule-monthly-first-sun, 1a2b3c4d-plan / rule-weekly-sat" and .settings.schedules == ""'
-M2="$(jq -rn '[now | gmtime | .[0] * 12 + .[1] | range(0; 14) as $k | (. - $k) as $mi | ([($mi / 12 | floor), ($mi % 12), 1, 0, 0, 0, 0, 0] | mktime) as $d1
-       | ($d1 / 86400 | floor) as $dn | ($dn + ((0 - (($dn + 4) % 7) + 7) % 7)) | select(. * 86400 + 4 * 3600 <= now) | . * 86400 | strftime("%b %Y")] | "\(.[5]), \(.[2])"')"
+M2="$(jq -rn --argjson now "$FAKE_NOW" '[$now | gmtime | .[0] * 12 + .[1] | range(0; 14) as $k | (. - $k) as $mi | ([($mi / 12 | floor), ($mi % 12), 1, 0, 0, 0, 0, 0] | mktime) as $d1
+       | ($d1 / 86400 | floor) as $dn | ($dn + ((0 - (($dn + 4) % 7) + 7) % 7)) | select(. * 86400 + 4 * 3600 <= $now) | . * 86400 | strftime("%b %Y")] | "\(.[5]), \(.[2])"')"
 rowt tol1 payroll-sqlserver ".gaps == \"monthly 10/12 missing $M2\""
 t tol0 0 fleet -P nonprod -r ap-south-1 -F json --tolerance-days 0; rowt tol0 hr-aurora-pg '.status == "NON-COMPLIANT" and (.gaps | test("^weekly [34]/[45] missing Sat "))'
 t wdsun 0 fleet -P nonprod -r ap-south-1 -F json --weekly-weekday sun --tolerance-days 0; rowt wdsun hr-aurora-pg '.weekly.have <= 1'
@@ -348,7 +356,7 @@ has parcrash err '1 of 5 region\(s\) failed'
 t parcrashnc 5 regioncrash -P prod -A -F json --fail-on-noncompliant
 mkdir -p "$OUT/ptmp"; TMPDIR="$OUT/ptmp" MOCK_SCENARIO=regioncrash "$SCRIPT" --config "$BASECONF" -P prod -A -F json >/dev/null 2>&1
 chk "parallel: temp work dir removed by the trap" bash -c "[[ -z \"\$(ls -A '$OUT/ptmp')\" ]]"
-unset MOCK_NOW
+export MOCK_NOW="$FAKE_NOW"
 
 echo "== merge (offline)"
 M="$OUT/merge dir"; mkdir -p "$M"
@@ -596,7 +604,7 @@ cp "$SHIPPED_EXC" "$TC/compliance_exceptions.conf"
 MOCK_SCENARIO=fleet "$TC/rds_backup_compliance_report.sh" -P prod -A -F json >"$EX/def_ship.json" 2>"$EX/def_ship.err"
 jqt exc_def_ship '.totals | has("exceptions") | not' "$EX/def_ship.json"
 chk "exc: shipped comments-only file: same rows as no file" bash -c "diff <(jq -S \"$NORM\" '$EX/def0.json') <(jq -S \"$NORM\" '$EX/def_ship.json')"
-unset MOCK_NOW
+export MOCK_NOW="$FAKE_NOW"
 # --exceptions of the shipped file is also off, and --check-config says so
 MOCK_SCENARIO=fleet "$TC/rds_backup_compliance_report.sh" --check-config --exceptions "$SHIPPED_EXC" >"$EX/def_ship_cc.out" 2>"$EX/def_ship_cc.err"
 chk "exc: --check-config on shipped comments-only file" bash -c "grep -q 'Exceptions: none (file has no active entries)' '$EX/def_ship_cc.out' && grep -q 'compliance_exceptions.conf (--exceptions)' '$EX/def_ship_cc.out'"
@@ -610,7 +618,7 @@ jqt exc_conf '.totals.non_compliant == 0 and .totals.exceptions.applied == 4' "$
 MOCK_NOW="$(date -u +%s)"; export MOCK_NOW
 MOCK_SCENARIO=fleet "$SCRIPT" --config "$BASECONF" -P prod -A --save-data "$EX/sd0.json" -F json >/dev/null 2>&1
 MOCK_SCENARIO=fleet "$SCRIPT" --config "$BASECONF" -P prod -A --save-data "$EX/sd1.json" -F json --exceptions "$EX/ok.conf" >/dev/null 2>&1
-unset MOCK_NOW
+export MOCK_NOW="$FAKE_NOW"
 chk "exc: --save-data file identical with and without exceptions" bash -c "diff <(jq -S 'del(.collected_epoch, .collected_at, .accounts[].collected_epoch)' '$EX/sd0.json') <(jq -S 'del(.collected_epoch, .collected_at, .accounts[].collected_epoch)' '$EX/sd1.json')"
 chk "exc: --save-data file has no exception fields" bash -c "! grep -qi exception '$EX/sd1.json'"
 n0="$(ncalls)"; t exc_merge 0 fleet --merge "$EX/sd0.json" -F json --exceptions "$EX/ok.conf"
@@ -837,7 +845,7 @@ SYSMAIL=0; if ( PATH="/usr/bin:/bin:/usr/sbin"; command -v mail || command -v ma
 EMO="$OUT/em"; mkdir -p "$EMO"
 em() { local name="$1" fake="$2"; shift 2; rm -f "$OUT/$name.cap".*   # isolated PATH so a leftover sendmail cannot win
        local saved="$PATH"
-       PATH="$FM/$fake:$HERE/mock:/usr/bin:/bin" MAIL_CAPTURE="$OUT/$name.cap" t "$name" "$@"
+       PATH="$FM/$fake:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$OUT/$name.cap" t "$name" "$@"
        PATH="$saved"; }
 A2=(--alert-email "dba@example.com,oncall@example.com" --alert-from rds-reports@example.com)
 # alert-on=noncompliant: everything compliant -> nothing sent; always -> sent
