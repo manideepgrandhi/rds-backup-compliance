@@ -3,6 +3,7 @@
 const p = require('puppeteer-core'); const path = require('path'), fs = require('fs'), os = require('os');
 const fails = []; let n = 0; const ok = (c, m) => { n++; if (!c) fails.push(m); };
 const sleep = ms => new Promise(x => setTimeout(x, ms));
+const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (SEARCH_WAIT_MS = 200 in lib/backup_page.js); wait past it
 (async () => {
   const file = path.resolve(process.argv[2]), shots = process.argv[3];
   if (shots) fs.mkdirSync(shots, {recursive: true});
@@ -31,8 +32,9 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     await g.screenshot({path: path.join(shots, name + '_mobile.png'), fullPage: true}); await g.setViewport({width: 1500, height: 1000}); await sleep(50); };
   const shot = async name => { if (!shots) return; await g.screenshot({path: path.join(shots, name + '_desktop.png'), fullPage: true}); await mobile(name); };
   await shot('main_table');
-  const DD = await g.evaluate(() => JSON.parse(document.getElementById('data').textContent));
-  const ths = await g.evaluate(() => [...document.querySelectorAll('#main thead th')].map(t => t.textContent));
+  const DD = await g.evaluate(() => rbcUnpack(JSON.parse(document.getElementById('data').textContent)));
+  // header text without the trailing info icon (Latest weekly / Latest monthly / PITR carry one)
+  const ths = await g.evaluate(() => [...document.querySelectorAll('#main > thead th')].map(t => t.textContent.replace(/\s*\u24d8$/, '')));
   ok(ths.includes('Created') && ths.includes('Weekly') && ths.includes('Latest weekly') && ths.includes('Monthly') && ths.includes('Latest monthly'), 'Created / Weekly / Latest weekly / Monthly / Latest monthly columns');
   ok(DD.cfg.yearly > 0 ? ths.includes('Yearly') : !ths.includes('Yearly'), 'Yearly column only when yearly > 0 (' + DD.cfg.yearly + ')');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main td.cr')].some(t => / days$/.test(t.textContent))), 'Created cell shows age in days');
@@ -53,7 +55,11 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   await sel('f-status', 'NOT YET DUE'); s = await st();
   ok(s.rows === nydN && s.rows > 0 && s.due === nydN, 'status filter NOT YET DUE (' + s.rows + ')');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].every(tr => /NOT YET DUE/.test((tr.querySelector('td[class*="s-"]') || {}).textContent || ''))), 'status filter NOT YET DUE: every visible row has that status');
+  // detail rows are built when a row is first opened (v1.9.0): open every row, check, close them again
+  const toggleAll = () => g.evaluate(() => document.querySelectorAll('#main tbody tr.res').forEach(tr => tr.click()));
+  await toggleAll();
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.det')].every(tr => /full on/.test(tr.textContent))), 'not yet due rows show "full on <date>"');
+  await toggleAll();
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody td')].some(t => /so far \(target \d+\)/.test(t.textContent))), 'building-up cells show "x/y so far (target z)"');
   await shot('not_yet_due_filter');
   await g.click('#f-reset'); await sleep(50);
@@ -64,7 +70,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     const tmp = path.join(os.tmpdir(), 'rbc_nyd_fixture.html');
     let html = fs.readFileSync(file, 'utf8');
     const m = html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/);
-    const data = JSON.parse(m[1]);
+    const data = require('./page_data').pageData(html);   // packed page data, decoded (the fixture is written back as plain JSON)
     const fx = JSON.parse(JSON.stringify(data.rows.find(r => r.identifier === srcNyd.identifier && r.account_id === srcNyd.account_id)));
     fx.identifier = 'young-missing-pg'; fx.status = 'NON-COMPLIANT'; fx.gaps = 'daily 5/7 missing Mon 23 Nov';
     data.rows.push(fx);
@@ -148,7 +154,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   // v1.5.3: Account filter / per-region / backups columns show name (number); value stays the id
   const anamed = DD.accounts.filter(a => a.name);
   ok(await g.evaluate(() => [...document.querySelectorAll('#f-acct option')].filter(o => o.value).every(o => {
-    const a = JSON.parse(document.getElementById('data').textContent).accounts.find(x => x.account === o.value);
+    const a = rbcUnpack(JSON.parse(document.getElementById('data').textContent)).accounts.find(x => x.account === o.value);
     const want = a && a.name ? a.name + ' (' + a.account + ')' : (a && a.profile ? a.account + ' (' + a.profile + ')' : o.value);
     return o.value && o.textContent === want;
   })), 'f-acct labels are name (number) / number (profile)');
@@ -158,9 +164,10 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     ok(await g.evaluate(lab => [...document.querySelectorAll('#regions tbody tr td:first-child')].some(t => t.textContent === lab),
       anamed[0].name + ' (' + anamed[0].account + ')'), 'per-region Account column shows name (number)');
   }
-  ok(await g.evaluate(() => { const n = JSON.parse(document.getElementById('data').textContent).rows.find(r => r.account_name);
-    if (!n) return true; document.getElementById('f-q').value = n.account_name; document.getElementById('f-q').dispatchEvent(new Event('input'));
-    return [...document.querySelectorAll('#main tbody tr.res')].length > 0; }), 'search matches account_name');
+  const qName = await g.evaluate(() => { const n = rbcUnpack(JSON.parse(document.getElementById('data').textContent)).rows.find(r => r.account_name);
+    if (!n) return null; document.getElementById('f-q').value = n.account_name; document.getElementById('f-q').dispatchEvent(new Event('input')); return n.account_name; });
+  await sleep(SEARCH_SETTLE);
+  ok(!qName || await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].length > 0), 'search matches account_name');
   await g.click('#f-reset'); await sleep(50);
   const hd = await g.evaluate(() => ['h-daily', 'h-weekly', 'h-monthly'].map(i => (document.getElementById(i) || {}).textContent || '').concat(document.querySelector('h1').textContent, document.querySelector('h1').title));
   ok(hd[0].startsWith('Daily: last ' + DD.cfg.daily + ' days, newest within ' + DD.cfg.daily_max_age_h + 'h') && new RegExp('retention ' + DD.cfg.weekly_retention_days + 'd').test(hd[1]) && new RegExp('last ' + DD.cfg.monthly + ' months, retention ' + DD.cfg.monthly_retention_days + 'd').test(hd[2]), 'header bullets from config');
@@ -198,7 +205,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   pct = await pc(); ok(pct.startsWith(pcx(DD.rows.filter(r => r.account_id === acct0))), 'compliance card follows filters (' + pct + ')');
   ok(await g.evaluate(a => [...document.querySelectorAll('#regions tbody tr')].every(t => t.dataset.k.startsWith(a + '|')), acct0), 'per-region table follows filters');
   await g.click('#f-reset'); await sleep(50);
-  const qn = async q => { await g.$eval('#f-q', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, q); await sleep(50); return (await st()).rows; };
+  const qn = async q => { await g.$eval('#f-q', (e, v) => { e.value = v; e.dispatchEvent(new Event('input')); }, q); await sleep(SEARCH_SETTLE); return (await st()).rows; };
   ok(await qn('ORDERS-AURORA') >= 1, 'search identifier (case-insensitive)');
   ok(await qn('postgres') === DD.rows.filter(r => /postgres/.test(r.engine)).length, 'search engine');
   ok(await qn('us-west-2') === DD.rows.filter(r => r.region === 'us-west-2').length, 'search region');
@@ -213,13 +220,15 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     ok(n2 === want && n2 > 0, 'Show: ' + v + ' (' + n2 + ' = ' + want + ')');
     ok(await g.evaluate(() => [...document.querySelectorAll('#main tr.res')].every(tr => tr.querySelector('.ytag'))), 'Show ' + v + ': yellow tag in every row'); }
   await sel('f-show', 'excess');
+  const openFirst = async () => { if (!await g.$eval('#main tr.res', tr => tr.classList.contains('open'))) await g.click('#main tr.res td.gaps'); await sleep(80); };
+  await openFirst();
   ok(await g.evaluate(() => /weekly \d+ \(expected 4-5\)/.test(document.querySelector('#main tr.det').textContent)), 'excess detail "weekly N (expected 4-5)"');
-  await g.click('#main tr.res td.gaps'); await sleep(80);
   ok(await g.evaluate(() => { const d = document.querySelector('#main tr.det'); return d.querySelectorAll('table.rpd tr.yl').length > 0 && /expected 30d/.test(d.querySelector('tr.yl').title); }), 'mismatched recovery points highlighted yellow with title');
   await shot('excess_filter');
   await sel('f-show', 'overret');
+  await openFirst();
   ok(await g.evaluate(() => /Holds more than retention:.*oldest/.test(document.querySelector('#main tr.det').textContent) && /Likely causes/.test(document.querySelector('#main tr.det').textContent)), 'over-retention detail names oldest backup + likely causes');
-  await g.click('#main tr.res td.gaps'); await sleep(80); await shot('over_retention_filter');
+  await shot('over_retention_filter');
   await g.click('#main tr.res td.gaps'); await sleep(50);
   await g.click('#f-reset'); await sleep(50);
   // Backups tab via identifier link
@@ -316,7 +325,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     const bord = await g.evaluate(() => [...document.querySelectorAll('#bk .filters label')].map(l => (l.querySelector('select,input') || {}).id).join());
     ok(bord === 'b-acct,b-region,b-rq,b-engine,b-kind,b-sched,b-period,b-src', 'backups filters in order (' + bord + ')');
     ok(await g.evaluate(() => [...document.querySelectorAll('#b-acct option')].filter(o => o.value).every(o => {
-      const a = JSON.parse(document.getElementById('data').textContent).accounts.find(x => x.account === o.value);
+      const a = rbcUnpack(JSON.parse(document.getElementById('data').textContent)).accounts.find(x => x.account === o.value);
       const want = a && a.name ? a.name + ' (' + a.account + ')' : (a && a.profile ? a.account + ' (' + a.profile + ')' : o.value);
       return o.textContent === want;
     })), 'b-acct labels are name (number) / number (profile)');
@@ -345,7 +354,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     const acctId = (accts[0].match(/\((\d{12})\)/) || accts[0].match(/^(\d{12})\b/) || [null, accts[0]])[1];
     await sel('b-acct', acctId); let aa = await av();
     ok(aa.rows.every(r => r.acct === accts[0] || r.acct.includes('(' + accts[0] + ')')), 'all mode account filter');
-    ok(await g.evaluate(id => { const a = JSON.parse(document.getElementById('data').textContent).accounts.find(x => x.account === id);
+    ok(await g.evaluate(id => { const a = rbcUnpack(JSON.parse(document.getElementById('data').textContent)).accounts.find(x => x.account === id);
       if (!a || !a.name) return true;
       return [...document.querySelectorAll('#b-out table[data-sec="all"] tbody tr td:first-child')].every(t => t.textContent === a.name + ' (' + id + ')');
     }, accts[0]), 'backups Account column shows name (number)');
@@ -362,7 +371,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
     ok(hid, 'all-mode filters hidden in single view');
     ok(await g.evaluate(() => document.getElementById('b-acct').offsetParent !== null && document.getElementById('b-q').offsetParent !== null), 'Account + search stay visible in single view');
     // orphaned manual snapshots (source cluster / instance not in the same account + region)
-    const os = await g.evaluate(() => [document.getElementById('osum').textContent, document.getElementById('b-orph').textContent, JSON.parse(document.getElementById('data').textContent).osum]);
+    const os = await g.evaluate(() => [document.getElementById('osum').textContent, document.getElementById('b-orph').textContent, rbcUnpack(JSON.parse(document.getElementById('data').textContent)).osum]);
     ok(/^Orphaned manual snapshots: \d+ orphaned snapshots?, [0-9.]+ (GB|TB), ~\$[0-9.]+\/month \(estimate\)/.test(os[0]) && /rough upper estimate/.test(os[0]), 'compliance tab orphan summary (' + os[0].slice(0, 90) + ')');
     ok(os[1].indexOf(os[2].text) >= 0, 'backups tab orphan summary');
     await g.click('#b-orph a.osum-n'); await sleep(50);

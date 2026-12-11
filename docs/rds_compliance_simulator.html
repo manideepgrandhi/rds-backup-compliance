@@ -1094,6 +1094,8 @@ var REF_GROUPS = [
     accepts: "Any time-zone name your system knows (Asia/Kolkata, UTC, America/New_York ...). It must not be empty. A name the system does not know is not rejected: the times then show as UTC under that name, so check the spelling.", flag: "<code>--tz ZONE</code>" },
   { k: "non-compliant-only", def: "no", kind: "output", what: "<code>yes</code> = the table lists only NON-COMPLIANT servers. The totals and the compliance percentage still count every server.",
     accepts: BOOL, flag: "<code>--non-compliant-only</code> (sets yes)" },
+  { k: "html-row-batch", def: "500", kind: "output", what: "HTML page: the Compliance table shows this many servers when it opens and adds this many more each time you scroll near its end. The cards, Per region table, counts, filters and Export CSV always cover every server. Lower it if a big multi-account page still opens slowly.",
+    accepts: "A whole number, 1 or more.", flag: "<code>--html-row-batch N</code>" },
   { k: "log-file", def: "./reports/run.log", kind: "ops", what: "A log of every run, appended to. The same lines also appear on the screen. Empty = no log file.",
     accepts: "Any file path, or empty.", flag: "<code>-l, --log-file FILE</code>" }
  ]},
@@ -1294,7 +1296,7 @@ var RUN_EXAMPLES = [
   var SETS = [];
   function renderRef(){
     var h = '<div class="card"><h2>Settings reference: every key in <code class="k">rds_backup_compliance_report.conf</code></h2>'
-      + '<p class="runintro">All ' + REF_GROUPS.reduce(function(a, g){ return a + g.items.length; }, 0) + ' entries of the conf file in the order of its sections (45 <code>key=value</code> settings plus the account-name lines). Defaults are the shipped values. Accepted values come from the script\'s own checks, so a value outside them stops the run with exit code 1 and the line number. Days are UTC dates.</p>'
+      + '<p class="runintro">All ' + REF_GROUPS.reduce(function(a, g){ return a + g.items.length; }, 0) + ' entries of the conf file in the order of its sections (' + REF_GROUPS.reduce(function(a, g){ return a + g.items.filter(function(i){ return /^[a-z][a-z-]*$/.test(i.k); }).length; }, 0) + ' <code>key=value</code> settings plus the account-name lines). Defaults are the shipped values. Accepted values come from the script\'s own checks, so a value outside them stops the run with exit code 1 and the line number. Days are UTC dates.</p>'
       + '<div class="legendk">Each setting is tagged: ' + Object.keys(KINDS).map(function(k){ return '<span class="tag ' + KINDS[k].c + '">' + KINDS[k].t + '</span>'; }).join(" ") + '</div>'
       + '<div class="reftools"><input id="ref_q" type="search" placeholder="Search settings (name, words, flag)..." aria-label="Search settings">'
       + '<select id="ref_k" aria-label="Filter by effect"><option value="">All settings</option>' + Object.keys(KINDS).map(function(k){ return '<option value="' + k + '">' + KINDS[k].t + '</option>'; }).join("") + '</select>'

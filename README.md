@@ -56,13 +56,14 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | `monthly-rule` / `monthly` / `monthly-retention-days` | `first-sun` / `12` / `365` | Monthly backup day, months checked, how long it is kept |
 | `tolerance-days` | `1` | Days a backup may be early or late and still count (0-3). Not used when `check-mode=counts` |
 | `format` / `output-dir` | `html,csv` / `./reports` | Report formats and where they go |
+| `html-row-batch` | `500` | HTML page: servers shown at a time; more appear as you scroll (counts and Export CSV cover all). See [the reference](REFERENCE.md#html-page-size-and-speed-html-row-batch-unreleased) |
 | `alert-email` | empty | Who gets an e-mail summary. Empty = no e-mail |
 | `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail) |
 | `email-latest-due` | `no` | `yes` = the alert e-mail also lists servers whose latest weekly / monthly backup is DUE (see [below](#weekend-alerts-email-latest-due)) |
 | `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
 | `keep-reports` | `30` | Delete this tool's reports older than N days. 0 = keep all |
 
-All 45 settings, with allowed values: [the settings file](REFERENCE.md#the-settings-file-v171) in the reference, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
+All 46 settings, with allowed values: [the settings file](REFERENCE.md#the-settings-file-v171) in the reference, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
 
 ## Weekend alerts: `email-latest-due`
 
@@ -103,4 +104,4 @@ The two HTML pages are not hosted. GitHub shows their source, so download them a
 
 | Version | Date | What's new |
 |---|---|---|
-| Unreleased | not released | `email-latest-due`: the alert e-mail can list servers whose latest weekly / monthly backup is DUE, so the team knows what to rerun on a weekend |
+| Unreleased | not released | `email-latest-due`: the alert e-mail can list servers whose latest weekly / monthly backup is DUE, so the team knows what to rerun on a weekend. Faster, smaller HTML for many accounts: rows load as you scroll (`html-row-batch`), row details build when opened, the search waits for a typing pause, and the page data is packed |

@@ -1,3 +1,4 @@
 # rds_backup_compliance_report.conf and compliance_exceptions.conf are tracked on purpose:
 # they ship in the zip. The exceptions file is comments-only (no exception is active) until you uncomment a line.
 whats-new/dist/
+__pycache__/

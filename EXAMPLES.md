@@ -579,6 +579,56 @@ The rerun counts only if it starts inside the tolerance window of the expected d
 
 A job that starts later, or with a retention outside the class, still shows as missed in the Monday full report. When the rerun is done, Monday's full report shows the server as COMPLIANT.
 
+### 14. Many accounts: a fast HTML page with `html-row-batch` (unreleased)
+
+A report for many accounts (for example `--merge` of a whole organisation) can hold thousands of servers. The page now shows the first `html-row-batch` servers in the Compliance table (shipped: `500`) and adds the same number again each time you scroll near the end of the table. The cards, the count, the Per region table, Issues, the filters and both Export CSV buttons still use every server. Change the batch in the conf:
+
+```text
+html-row-batch=500
+```
+
+or for one run:
+
+```bash
+./rds_backup_compliance_report.sh --merge ./saved --html-row-batch 200
+```
+```text
+2026-11-26 17:30:00 [INFO] merged 10 file(s): 000000012345, 000000020264, 000000028183, 000000036102, 000000044021, 000000051940, 000000059859, 000000067778, 000000075697, 000000083616
+2026-11-26 17:30:00 [INFO] manual snapshots older than 90 days: 657
+2026-11-26 17:30:00 [INFO] resources: 1000, non-compliant: 350
+2026-11-26 17:30:00 [INFO] 60 orphaned snapshots, 25.6 TB, ~$550/month (estimate)
+2026-11-26 17:30:00 [INFO] keep-reports: 0 old report file(s) deleted from ./reports (keeping 30 days)
+Output (5 files):
+  /home/ec2-user/rds-backup-compliance/reports/rds_backup_compliance_merged_10_accounts_20261126_120000.html
+  /home/ec2-user/rds-backup-compliance/reports/rds_backup_compliance_merged_10_accounts_20261126_120000.csv
+  /home/ec2-user/rds-backup-compliance/reports/rds_backup_compliance_merged_10_accounts_20261126_120000_backups.csv
+  /home/ec2-user/rds-backup-compliance/reports/rds_backup_compliance_merged_10_accounts_20261126_120000_orphaned_snapshots.csv
+  /home/ec2-user/rds-backup-compliance/reports/rds_backup_compliance_merged_10_accounts_20261126_120000_manual_older_than_90d.csv
+```
+
+What the page does with that run (1000 servers, batch 200), read from the page in headless Chrome:
+
+```text
+page opens                     count "1000 of 1000 shown"   rows in the table: 200
+scroll to the end of the table count "1000 of 1000 shown"   rows in the table: 400
+Status = NON-COMPLIANT         count "350 of 1000 shown"    rows in the table: 200 (starts again from the first batch)
+Export CSV                     350 servers (every filtered server, not only the 200 in the table)
+```
+
+The count is the number of servers that match the filters. The HTML file is 3.3 MB (10.2 MB before this change). `--check-config` shows the value and where it came from:
+
+```text
+  html-row-batch             200                            CLI
+```
+
+A value outside 1-999999999 stops the run with exit code 1:
+
+```text
+2026-11-26 17:30:00 [ERROR] --html-row-batch must be 1-999999999 (got '0')
+```
+
+Tip: the browser's own find (Ctrl+F) only finds servers already in the table; use the page's Search box, which looks at every server.
+
 ## v1.3.0
 
 ```bash

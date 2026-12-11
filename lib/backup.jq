@@ -529,6 +529,38 @@ def gbtxt: if . >= 1024 then "\(. / 1024 | r1) TB" else "\(. | r1 | tostring | s
 # osumtxt(totals): one-line orphaned snapshot summary for the log and the reports.
 def osumtxt($t): "\($t.orphaned) orphaned snapshot\(if $t.orphaned == 1 then "" else "s" end), \($t.size_gb | gbtxt), ~$\(if $t.est_monthly_usd >= 10 then ($t.est_monthly_usd | round) else $t.est_monthly_usd end)/month (estimate)";
 
+# ------------------------------------------------------------------ HTML page data, packed (v1.9.0)
+# The page decodes this back (rbcUnpack in lib/backup_page.js) into exactly the object that used to be embedded, so
+# the page and its in-page CSV export behave as before; only the file is smaller. Two steps:
+# rp_shared: each row's AWS Backup recovery point already sits in .snaps (same id, time, retention, class, status,
+#   vault); the row keeps only {"@": [snaps index, point index], date, counted, reason, ...}. A point whose fields
+#   differ in any way keeps its full object, so nothing is guessed.
+def RP_SHARED_KEYS: ["id","c","date","ret","class","status","vault"];
+def rp_shared:
+  . as $P
+  | (reduce range(0; $P.snaps | length) as $i ({}; reduce range(0; $P.snaps[$i].s | length) as $j (.;
+       $P.snaps[$i].s[$j] as $s | if $s.kind == "backup" and ($s.id | type) == "string" and (has($s.id) | not) then .[$s.id] = [$i, $j] else . end))) as $AT
+  | .rows |= map(if (.recovery_points | type) == "array" then .recovery_points |= map(
+        . as $p | ($AT[($p.id // "") | tostring]) as $at
+        | (if $at == null then null else $P.snaps[$at[0]].s[$at[1]] end) as $s
+        | if $s != null and (keys_unsorted[0:7]) == RP_SHARED_KEYS and $s.c == $p.c and $s.rd == $p.ret and $s.cl == $p.class
+             and ($s.st // "") == $p.status and $s.v == $p.vault
+          then {"@": $at, date: .date} + del(.id, .c, .date, .ret, .class, .status, .vault)
+          else . end) else . end);
+# pack: {pack: 1, s: strings, k: key lists, d: value}. In d a JSON number is an index into s (a string), a JSON string
+#   is a number written as text (decoded with Number(), the same text tojson wrote), an array [0, v...] is a list and
+#   [n, v...] (n >= 1) an object with the keys k[n - 1]. null / true / false stay as they are. Frequent strings get
+#   the smallest indexes.
+def pack:
+  . as $d
+  | ([ $d | .. | strings ] | group_by(.) | sort_by(-length) | map(.[0])) as $S
+  | (reduce range(0; $S | length) as $i ({}; .[$S[$i]] = $i)) as $SI
+  | ([ $d | .. | objects | keys_unsorted ] | unique) as $K
+  | (reduce range(0; $K | length) as $i ({}; .[$K[$i] | tojson] = $i + 1)) as $KI
+  | def p: if type == "string" then $SI[.] elif type == "number" then tojson elif type == "array" then [0] + map(p)
+           elif type == "object" then [$KI[keys_unsorted | tojson]] + [ .[] | p ] else . end;
+  {pack: 1, s: $S, k: $K, d: ($d | p)};
+
 # ------------------------------------------------------------------ main program
 # Evaluate once ($R rows, $O orphans, $OT orphan totals), then print the output selected by $mode.
 . as $D | rows as $R | orows($D) as $O | ototals($O) as $OT
@@ -619,6 +651,8 @@ def osumtxt($t): "\($t.orphaned) orphaned snapshot\(if $t.orphaned == 1 then "" 
                                          else null end), kind, id, c: .created_epoch, st: .status, gb: .size_gb, x: .expires_epoch, v: (.vault // ""),
                                     cl: (if .kind == "backup" then rp_class else "" end), rd: (if .kind == "backup" then rp_ret else null end),
                                     pl: (.plan // ""), ru: (.rule // ""), bt: btype, sc: bsched} ]} ]} + (if exc_on then {exc: totals_all.exceptions} else {} end)
+    | rp_shared | pack + {row_batch: $ARGS.named.row_batch}
+    | if (.row_batch | type) != "number" then error("html: --argjson row_batch N is required") else . end
     | tojson | gsub("</"; "<\\/") as $json
     | "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>RDS backup compliance - \($D | accounts_label)</title>\n<style>
 body{font-family:Segoe UI,Arial,sans-serif;margin:16px;color:#222;font-size:13px;max-width:100%;box-sizing:border-box}h1{font-size:18px;margin:0 0 4px}.sub{color:#666;margin-bottom:10px}

@@ -13,7 +13,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   const url = 'file://' + file;
   const deep = async h => { await g.goto(url + h, {waitUntil: 'load'}); await g.reload({waitUntil: 'load'}); };
   await g.goto(url, {waitUntil: 'load'});
-  const D = await g.evaluate(() => JSON.parse(document.getElementById('data').textContent));
+  const D = await g.evaluate(() => rbcUnpack(JSON.parse(document.getElementById('data').textContent)));
   const K = r => r.account_id + '|' + r.region + '|' + r.identifier;
   const st = () => g.evaluate(() => ({tab: document.querySelector('.tabs button.on').dataset.t, hash: location.hash,
     rows: [...document.querySelectorAll('#main tr.res')].map(t => t.dataset.k), hl: [...document.querySelectorAll('#main tr.hl')].map(t => t.dataset.k),
@@ -73,7 +73,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   // empty state: a resource without backups (synthesised if the fixture has none)
   await g.setViewport({width: 1500, height: 1000});
   await deep('');
-  const nob = await g.evaluate(() => { const D = JSON.parse(document.getElementById('data').textContent), s = {}; D.snaps.forEach(x => { if (x.s.length) s[x.k] = 1; });
+  const nob = await g.evaluate(() => { const D = rbcUnpack(JSON.parse(document.getElementById('data').textContent)), s = {}; D.snaps.forEach(x => { if (x.s.length) s[x.k] = 1; });
     const r = D.rows.filter(r => !s[r.account_id + '|' + r.region + '|' + r.identifier])[0]; return r ? r.account_id + '|' + r.region + '|' + r.identifier : null; });
   if (nob) { await deep('#view=bk&res=' + encodeURIComponent(nob)); await sleep(80); s = await st();
     ok(s.empty, 'empty-state message for ' + nob);
