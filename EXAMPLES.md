@@ -44,9 +44,9 @@
 
 Sample outputs from the mock fleet are in `samples/`, and screenshots are in `docs/`.
 
-## Usage examples (v1.8.6)
+## Usage examples (v1.9.0)
 
-Ready-to-copy commands for everyday jobs, each with a short sample of real output. Every sample was produced by running v1.8.6 against the test mock in `tests/mock/aws`, so the numbers come from the mock fleet. Accounts are fake: `111111111111` (profile `prod`), `222222222222` (`nonprod`) and `333333333333` (`dev`). The script folder is `/home/dba/rds-backup-compliance` on a jump box named `jumpbox-01`. Timestamps are IST; report file names use UTC. Long outputs are cut where you see `...`.
+Ready-to-copy commands for everyday jobs, each with a short sample of real output. Every sample was produced by running v1.9.0 against the test mock in `tests/mock/aws`, so the numbers come from the mock fleet. Accounts are fake: `111111111111` (profile `prod`), `222222222222` (`nonprod`) and `333333333333` (`dev`). The script folder is `/home/dba/rds-backup-compliance` on a jump box named `jumpbox-01`. Timestamps are IST; report file names use UTC. Long outputs are cut where you see `...`.
 
 ### 1. First run after unzip: edit the conf, check it, run
 
@@ -528,7 +528,7 @@ prod-payments (111111111111)  new-aurora-pg16       us-east-1  aurora-postgresql
 prod-payments (111111111111)  orders-aurora-pg15    us-east-1  aurora-postgresql  Sat 12 Dec
 prod-payments (111111111111)  reports-pg            us-east-1  postgres           Sat 12 Dec
 
-rds_backup_compliance_report.sh v1.8.6 · jumpbox-01 · 2026-12-12 18:00:00 IST
+rds_backup_compliance_report.sh v1.9.0 · jumpbox-01 · 2026-12-12 18:00:00 IST
 ```
 The first-Sunday e-mail, same mock, clock set to Sunday 6 Dec 2026, 6:00 PM IST, with no monthly backup for that Sunday yet (weekly is off, so there is no weekly section):
 ```bash
@@ -561,7 +561,7 @@ prod-payments (111111111111)  new-aurora-pg16       us-east-1  aurora-postgresql
 prod-payments (111111111111)  orders-aurora-pg15    us-east-1  aurora-postgresql  Sun 06 Dec
 prod-payments (111111111111)  reports-pg            us-east-1  postgres           Sun 06 Dec
 
-rds_backup_compliance_report.sh v1.8.6 · jumpbox-01 · 2026-12-06 18:00:00 IST
+rds_backup_compliance_report.sh v1.9.0 · jumpbox-01 · 2026-12-06 18:00:00 IST
 ```
 The subject says COMPLIANT because no server is NON-COMPLIANT; the DUE sections are the part to act on.
 
@@ -579,7 +579,7 @@ The rerun counts only if it starts inside the tolerance window of the expected d
 
 A job that starts later, or with a retention outside the class, still shows as missed in the Monday full report. When the rerun is done, Monday's full report shows the server as COMPLIANT.
 
-### 14. Many accounts: a fast HTML page with `html-row-batch` (unreleased)
+### 14. Many accounts: a fast HTML page with `html-row-batch` (v1.9.0)
 
 A report for many accounts (for example `--merge` of a whole organisation) can hold thousands of servers. The page now shows the first `html-row-batch` servers in the Compliance table (shipped: `500`) and adds the same number again each time you scroll near the end of the table. The cards, the count, the Per region table, Issues, the filters and both Export CSV buttons still use every server. Change the batch in the conf:
 

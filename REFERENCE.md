@@ -2,7 +2,7 @@
 
 This is the long version of the [README](README.md): every rule, setting, output and note in one place. Plain-English release notes are in [CHANGELOG.md](CHANGELOG.md) and on the [What's new](https://manideepgrandhi.github.io/rds-backup-compliance/) page. The technical version notes are at the end of this file.
 
-`rds_backup_compliance_report.sh` v1.8.6 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
+`rds_backup_compliance_report.sh` v1.9.0 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
 
 ## Contents
 
@@ -93,7 +93,7 @@ AWS Backup recovery points are classified by their retention, which is CreationD
 - **Gaps** name the window instead of dates: `weekly 3/4 in last 30d`, `daily 6/7 in last 7d`, `monthly 11/12 in last 12 months`. The CSV and JSON `missing` fields are empty in `counts` mode.
 - **Weekly window.** Days are UTC dates, today included; 30 days always holds at least four Saturdays, so a healthy Saturday job reads 4/4 on any day.
 - **Monthly caveat.** The retention of the monthly point limits what can be counted: with `monthly=12` and a 365-day retention, the point of 12 months ago expires a few days before a first-Sunday that moved later in the calendar is due, so a healthy server can read `11/12` for a few days a year (for example 3 Feb 2027). Schedule mode shows the same thing on those days. Keep monthly points a little longer than a year, or use `monthly=11`.
-- **Output.** The text rule line, the HTML header and the JSON `thresholds` say `counts` (JSON gets `check_mode`; in `schedule` mode the key is absent so the output stays identical to 1.7.2, except the tool version is now 1.8.6).
+- **Output.** The text rule line, the HTML header and the JSON `thresholds` say `counts` (JSON gets `check_mode`; in `schedule` mode the key is absent so the output stays identical to 1.7.2, except the tool version is now 1.9.0).
 
 ### Strict retention (v1.4.0)
 
@@ -159,7 +159,7 @@ The HTML report has two tabs:
   - Click a row (or its ▶ caret, or Enter on it) to open its detail row: full gaps, not-yet-due and warnings, a per-check table (with a Latest column for weekly / monthly), and every AWS Backup recovery point with created date, retention, class, status, whether it counted and why.
   - Export CSV, which exports the filtered rows with exactly the same columns and quoting as the script's CSV.
   - Region errors, if any.
-  - **Large reports (unreleased):** the table shows the first `html-row-batch` servers (shipped `500`) and adds the next batch each time you scroll near the end of the table. The cards, the Per region table, the "N of M shown" count and Export CSV always cover every filtered server. A row's detail is built the first time you open it, and the Search box filters once you pause typing (200 ms). Your browser's own find (Ctrl+F) only finds servers already shown; use the Search box for the rest.
+  - **Large reports (v1.9.0):** the table shows the first `html-row-batch` servers (shipped `500`) and adds the next batch each time you scroll near the end of the table. The cards, the Per region table, the "N of M shown" count and Export CSV always cover every filtered server. A row's detail is built the first time you open it, and the Search box filters once you pause typing (200 ms). Your browser's own find (Ctrl+F) only finds servers already shown; use the Search box for the rest.
 - **Backups tab:**
   - **Resource:** "All clusters and instances" (the first option) or one cluster or instance.
   - **Backup type:** All types, Manual, Automated or AWS Backup.
@@ -345,7 +345,7 @@ rds-backup-compliance/                       <- the folder that holds the script
 
 The script folder is the real folder of the script (symlinks resolved), not the folder you run it from. Both the settings file and `compliance_exceptions.conf` are tracked and ship in the zip.
 
-### HTML page size and speed: `html-row-batch` (unreleased)
+### HTML page size and speed: `html-row-batch` (v1.9.0)
 
 ```text
 html-row-batch=500
@@ -376,7 +376,7 @@ html-row-batch=500
 * `keep-reports=0` keeps everything (as before v1.7.1). No `output-dir` (`-o ''`): nothing is deleted.
 * `--dry-run` previews it (v1.7.2): one `keep-reports: would delete <file>` line per file and a count, and nothing is deleted.
 
-## E-mail: `alert-email` (v1.7.1; HTML body unreleased)
+## E-mail: `alert-email` (v1.7.1; HTML body v1.8.0)
 
 The same e-mail settings as rds-patch-compliance, sent with the machine's own mail command (no AWS service):
 
@@ -468,7 +468,9 @@ tests/validate_cli.py            # checks that every field read exists in the bu
 
 Technical notes for each version, kept as they were in the README. The plain-English version of the same releases is in [CHANGELOG.md](CHANGELOG.md).
 
-- **1.8.6**
+- **1.9.0**
+  - New required setting `email-latest-due` (`no` / `yes`, option `--email-latest-due YES|NO`). With `yes`, the alert e-mail lists servers whose latest weekly / monthly backup is `DUE` in two sections after the NON-COMPLIANT list. Status, totals, the subject and the report files are unchanged. An existing conf must add `email-latest-due=no`.
+  - Faster, smaller HTML page for many accounts: the Compliance table shows `html-row-batch` servers at a time (shipped `500`) and adds more on scroll; row details are built when opened; the page data is packed. New required setting `html-row-batch`: an existing conf must add `html-row-batch=500`.
   - Account IDs that start with 0 (and any other all-digit cell with a leading zero) are written in the CSV as an Excel text formula (`="011111111111"`) so Excel keeps the leading zeros. This applies to the script CSV and to the HTML page Export CSV, which stay identical. The formula-injection guard and the date-safe date cells are unchanged.
 - **1.8.5**
   - In the HTML report, `COMPLIANT (EXCEPTION)` and the actual status wrap inside the Status cell (Status column a little wider when an exceptions file is in use), so they no longer run into the Gaps column on a narrow window. Ordinary statuses stay on one line.

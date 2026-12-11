@@ -1,6 +1,6 @@
 # rds-backup-compliance
 
-`rds_backup_compliance_report.sh` (v1.8.6) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
+`rds_backup_compliance_report.sh` (v1.9.0) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
 
 **What it checks**
 - **Daily:** RDS automated backups (7 days kept, one on each of the last 7 days, newest one not older than 26 hours).
@@ -56,7 +56,7 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | `monthly-rule` / `monthly` / `monthly-retention-days` | `first-sun` / `12` / `365` | Monthly backup day, months checked, how long it is kept |
 | `tolerance-days` | `1` | Days a backup may be early or late and still count (0-3). Not used when `check-mode=counts` |
 | `format` / `output-dir` | `html,csv` / `./reports` | Report formats and where they go |
-| `html-row-batch` | `500` | HTML page: servers shown at a time; more appear as you scroll (counts and Export CSV cover all). See [the reference](REFERENCE.md#html-page-size-and-speed-html-row-batch-unreleased) |
+| `html-row-batch` | `500` | HTML page: servers shown at a time; more appear as you scroll (counts and Export CSV cover all). See [the reference](REFERENCE.md#html-page-size-and-speed-html-row-batch-v190) |
 | `alert-email` | empty | Who gets an e-mail summary. Empty = no e-mail |
 | `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail) |
 | `email-latest-due` | `no` | `yes` = the alert e-mail also lists servers whose latest weekly / monthly backup is DUE (see [below](#weekend-alerts-email-latest-due)) |
@@ -104,4 +104,4 @@ The two HTML pages are not hosted. GitHub shows their source, so download them a
 
 | Version | Date | What's new |
 |---|---|---|
-| Unreleased | not released | `email-latest-due`: the alert e-mail can list servers whose latest weekly / monthly backup is DUE, so the team knows what to rerun on a weekend. Faster, smaller HTML for many accounts: rows load as you scroll (`html-row-batch`), row details build when opened, the search waits for a typing pause, and the page data is packed |
+| v1.9.0 | 11 Dec 2026 | `email-latest-due`: the alert e-mail can list servers whose latest weekly / monthly backup is DUE, so the team knows what to rerun on a weekend. Faster, smaller HTML for many accounts: rows load as you scroll (`html-row-batch`), row details build when opened, the search waits for a typing pause, and the page data is packed |

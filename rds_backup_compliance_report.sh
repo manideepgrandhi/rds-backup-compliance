@@ -31,10 +31,10 @@
 # Exceptions (v1.6.0): compliance_exceptions.conf (or --exceptions FILE) lists servers that show COMPLIANT (EXCEPTION)
 #   and count as compliant until their expiry date; the evaluated status stays in actual_status.
 # Report retention (v1.7.1): keep-reports=N deletes this tool's report files older than N days from output-dir.
-# E-mail (v1.7.1, HTML body unreleased): alert-email / alert-from / alert-on send a short HTML summary (text fallback) with sendmail;
+# E-mail (v1.7.1, HTML body v1.8.0): alert-email / alert-from / alert-on send a short HTML summary (text fallback) with sendmail;
 #   attach-html / attach-csv attach the interactive HTML report and the compliance CSV (short names from attach-prefix). mail / mailx send the text only.
-# HTML page (unreleased): html-row-batch=N shows N servers at a time (more on scroll); the page data is packed (smaller file).
-#   email-latest-due=yes (unreleased) adds "Weekly / Monthly backup not found yet (DUE)" lists to the e-mail body; status, totals and reports are unchanged.
+# HTML page (v1.9.0): html-row-batch=N shows N servers at a time (more on scroll); the page data is packed (smaller file).
+#   email-latest-due=yes (v1.9.0) adds "Weekly / Monthly backup not found yet (DUE)" lists to the e-mail body; status, totals and reports are unchanged.
 # Output: text | csv | json | html. Exit: 0 ok, 5 NON-COMPLIANT with --fail-on-noncompliant, 1 usage / config, 2 pre-check,
 #         3 bad --merge input, 4 output error, 130 interrupted. Logic and rendering live in lib/*.jq.
 
@@ -45,7 +45,7 @@ set -Eeuo pipefail
 umask 077
 
 readonly SCRIPT_NAME="${0##*/}"
-readonly SCRIPT_VERSION="1.8.6"
+readonly SCRIPT_VERSION="1.9.0"
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 readonly SCRIPT_DIR
 LIBDIR="${RDS_BCR_LIB:-$SCRIPT_DIR/lib}"
