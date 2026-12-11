@@ -33,6 +33,7 @@
 # Report retention (v1.7.1): keep-reports=N deletes this tool's report files older than N days from output-dir.
 # E-mail (v1.7.1, HTML body unreleased): alert-email / alert-from / alert-on send a short HTML summary (text fallback) with sendmail;
 #   attach-html / attach-csv attach the interactive HTML report and the compliance CSV (short names from attach-prefix). mail / mailx send the text only.
+# HTML page (unreleased): html-row-batch=N shows N servers at a time (more on scroll); the page data is packed (smaller file).
 #   email-latest-due=yes (unreleased) adds "Weekly / Monthly backup not found yet (DUE)" lists to the e-mail body; status, totals and reports are unchanged.
 # Output: text | csv | json | html. Exit: 0 ok, 5 NON-COMPLIANT with --fail-on-noncompliant, 1 usage / config, 2 pre-check,
 #         3 bad --merge input, 4 output error, 130 interrupted. Logic and rendering live in lib/*.jq.
@@ -58,7 +59,7 @@ readonly REPORT_EXTS="html csv json txt"  # extensions keep-reports may delete (
 # Every key the conf file must contain (a value may be empty where the conf says so). Order = --check-config order.
 readonly -a REQUIRED_KEYS=(profile region all-regions engine identifier
     check-mode daily daily-max-age weekly-weekday weekly-retention-days monthly-rule monthly monthly-retention-days replica-exempt-engines
-    format output-dir tz non-compliant-only log-file manual-older-than snapshot-price-per-gb keep-reports
+    format output-dir tz non-compliant-only html-row-batch log-file manual-older-than snapshot-price-per-gb keep-reports
     alert-email alert-from alert-on attach-html attach-csv email-latest-due attach-prefix exceptions
     weekly weekly-window-days weekly-days monthly-days tolerance-days daily-retention-days retention-tolerance-days yearly
     parallel prefix aws-timeout max-attempts mail-timeout fail-on-noncompliant save-data)
@@ -76,7 +77,7 @@ CHECK_MODE=""; DAILY=""; DAILY_MAX_AGE_H=""; WEEKLY=""; MONTHLY=""; YEARLY=""
 WEEKLY_MIN_DAYS=""; WEEKLY_MAX_DAYS=""; MONTHLY_MIN_DAYS=""; MONTHLY_MAX_DAYS=""
 WEEKLY_WEEKDAY=""; MONTHLY_RULE=""; TOLERANCE_DAYS=""; WEEKLY_WINDOW_DAYS=""; PARALLEL=""
 DAILY_RETENTION_DAYS=""; WEEKLY_RETENTION_DAYS=""; MONTHLY_RETENTION_DAYS=""; RET_TOLERANCE_DAYS=""
-NC_ONLY=""; FAIL_ON_NC=""; SAVE_DATA=""; LOG_FILE=""; AWS_TIMEOUT=""; MAX_ATTEMPTS=""; KEEP_REPORTS=""
+NC_ONLY=""; HTML_ROW_BATCH=""; FAIL_ON_NC=""; SAVE_DATA=""; LOG_FILE=""; AWS_TIMEOUT=""; MAX_ATTEMPTS=""; KEEP_REPORTS=""
 ALERT_FROM=""; ALERT_ON=""; MAIL_TIMEOUT=""; ATTACH_HTML=""; ATTACH_CSV=""; EMAIL_LATEST_DUE=""; ATTACH_PREFIX=""
 CONFIG_FILE=""; CONFIG_AUTO=0; CHECK_CONFIG=0; ALERT_TEST=0
 BG_PIDS=(); SCAN_PAR=0; HAVE_WAIT_N=0
@@ -161,6 +162,8 @@ Report:
   -o, --output-dir DIR      Write <prefix>_<account>_YYYYmmdd_HHMMSS.<ext> into DIR; -o '' = print to the screen.
                             With --merge, -o FILE.html names the file                                  [$OUTPUT_DIR]
       --tz ZONE             Second time zone shown next to UTC                                          [$DISPLAY_TZ]
+      --html-row-batch N    HTML page: show the first N servers, then N more each time you scroll down
+                            to the end of the table (filters, counts and Export CSV cover every row)    [$HTML_ROW_BATCH]
   -l, --log-file FILE       Append log lines to FILE; empty = no log file                               [$LOG_FILE]
       --manual-older-than N Also write <name>_manual_older_than_<N>d.csv: manual snapshots older than N days;
                             with -o '' they are listed on the screen, no file; empty = off              [$MANUAL_OLDER]
@@ -293,7 +296,8 @@ set_opt_apply() {
         tz) [[ -n "$v" ]] || die 1 "--tz must not be empty (e.g. Asia/Kolkata or UTC)"; DISPLAY_TZ="$v" ;;
         log-file) LOG_FILE="$v" ;; aws-timeout) int_ok --aws-timeout "$v"; AWS_TIMEOUT="$v" ;;
         max-attempts) int_ok --max-attempts "$v"; MAX_ATTEMPTS="$v" ;;
-        non-compliant-only) bool_set NC_ONLY --non-compliant-only "$v" ;; fail-on-noncompliant) bool_set FAIL_ON_NC --fail-on-noncompliant "$v" ;;
+        non-compliant-only) bool_set NC_ONLY --non-compliant-only "$v" ;;
+        html-row-batch) int_ok --html-row-batch "$v"; [[ ${#v} -le 9 ]] && (( 10#$v >= 1 )) || die 1 "--html-row-batch must be 1-999999999 (got '$v')"; HTML_ROW_BATCH="$((10#$v))" ;; fail-on-noncompliant) bool_set FAIL_ON_NC --fail-on-noncompliant "$v" ;;
         save-data) bool_set SAVE_DATA --save-data "$v" ;;
         snapshot-price-per-gb) [[ "$v" =~ ^[0-9]+(\.[0-9]+)?$ ]] || die 1 "--snapshot-price-per-gb must be a number like 0.021 (got '$v')"; SNAP_PRICE="$v" ;;
         manual-older-than) int_or_empty --manual-older-than "$v"; MANUAL_OLDER="$v" ;;
@@ -393,7 +397,7 @@ parse_args() {
             --keep-workdir) KEEP_WORKDIR=1 ;; --dry-run) DRY_RUN=1 ;; -v|--verbose) VERBOSE=1 ;;
             --save-data) set_opt save-data yes; if [[ $# -ge 2 && "$2" != -* ]]; then SAVE_DATA_FILE="$2"; shift; fi ;;
             --merge) MERGE=1; while [[ $# -ge 2 && "$2" != -* ]]; do MERGE_ARGS+=("$2"); shift; done ;;
-            --check-mode|--daily|--daily-max-age|--weekly|--monthly|--yearly|--weekly-days|--monthly-max-days|--monthly-days|--daily-retention-days|--weekly-retention-days|--monthly-retention-days|--retention-tolerance-days|--weekly-weekday|--monthly-rule|--tolerance-days|--parallel|--weekly-window-days|--prefix|--tz|--aws-timeout|--max-attempts|--manual-older-than|--snapshot-price-per-gb|--replica-exempt-engines|--exceptions|--keep-reports|--alert-email|--alert-from|--alert-on|--attach-html|--attach-csv|--email-latest-due|--attach-prefix|--mail-timeout)
+            --check-mode|--daily|--daily-max-age|--weekly|--monthly|--yearly|--weekly-days|--monthly-max-days|--monthly-days|--daily-retention-days|--weekly-retention-days|--monthly-retention-days|--retention-tolerance-days|--weekly-weekday|--monthly-rule|--tolerance-days|--parallel|--weekly-window-days|--prefix|--tz|--aws-timeout|--max-attempts|--manual-older-than|--snapshot-price-per-gb|--replica-exempt-engines|--exceptions|--keep-reports|--html-row-batch|--alert-email|--alert-from|--alert-on|--attach-html|--attach-csv|--email-latest-due|--attach-prefix|--mail-timeout)
                 need_arg "$1" $#; set_opt "${1#--}" "$2"; shift ;;
             --*=*) set_opt "${1%%=*}" "${1#*=}" 2>/dev/null || die 1 "Unknown option: $1"; ;;
             *) die 1 "Unknown option: $1 (see --help)" ;;
@@ -529,7 +533,7 @@ setting_value() {
         weekly-retention-days) echo "$WEEKLY_RETENTION_DAYS" ;; monthly-rule) echo "$MONTHLY_RULE" ;; monthly) echo "$MONTHLY" ;;
         monthly-retention-days) echo "$MONTHLY_RETENTION_DAYS" ;; replica-exempt-engines) (IFS=,; echo "${EXEMPT_ENGINES[*]}") ;;
         format) (IFS=,; echo "${FORMATS[*]}") ;; output-dir) echo "$OUTPUT_DIR" ;; tz) echo "$DISPLAY_TZ" ;;
-        non-compliant-only) yn "$NC_ONLY" ;; log-file) echo "$LOG_FILE" ;; manual-older-than) echo "${MANUAL_OLDER:-(empty = off)}" ;;
+        non-compliant-only) yn "$NC_ONLY" ;; html-row-batch) echo "$HTML_ROW_BATCH" ;; log-file) echo "$LOG_FILE" ;; manual-older-than) echo "${MANUAL_OLDER:-(empty = off)}" ;;
         snapshot-price-per-gb) echo "$SNAP_PRICE" ;; keep-reports) if (( KEEP_REPORTS )); then echo "$KEEP_REPORTS days"; else echo "0 = keep all"; fi ;;
         alert-email) (IFS=,; echo "${ALERT_EMAILS[*]:-(empty = off)}") ;; alert-from) echo "$ALERT_FROM" ;; alert-on) echo "$ALERT_ON" ;;
         attach-html) yn "$ATTACH_HTML" ;; attach-csv) yn "$ATTACH_CSV" ;; email-latest-due) yn "$EMAIL_LATEST_DUE" ;; attach-prefix) echo "$ATTACH_PREFIX" ;;
@@ -1020,7 +1024,7 @@ output_block() {   # Output (N files): then one complete absolute path per line
 # txt, html). Compliance is computed here, at render time, so saved data is evaluated again with today's rules.
 render() {   # render <mode> <data> -> stdout
     jqv -r --arg mode "$1" --argjson now "$NOW" --argjson cfg "$CFG" --arg tool "$SCRIPT_VERSION" \
-        --argjson acct_names "$(account_names_json)" --rawfile page "$LIBDIR/backup_page.js" "${EXC_ARGS[@]}" -f "$LIBDIR/backup.jq" "$2"
+        --argjson acct_names "$(account_names_json)" --rawfile page "$LIBDIR/backup_page.js" --argjson row_batch "$HTML_ROW_BATCH" "${EXC_ARGS[@]}" -f "$LIBDIR/backup.jq" "$2"
 }
 # exc_ready: write the validated exceptions to $WORK/exceptions.json and set EXC_ARGS for render (no-op when off).
 exc_ready() {   # write the validated entries next to the work files once; jq reads them as $ARGS.named.exc

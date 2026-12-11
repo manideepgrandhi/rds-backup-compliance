@@ -5,6 +5,10 @@ import io
 import json
 import re
 import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import page_data  # noqa: E402  (v1.9.0 packed HTML page data)
 
 NOTE = re.compile(r"(?:; )?(?:last|latest) (?:weekly|monthly) missed(?: \([^)]*\))?")
 COLS = ("last_weekly", "last_monthly", "latest_weekly", "latest_monthly")
@@ -82,7 +86,7 @@ def html_data(path):
     m = re.search(r'<script id="data" type="application/json">(.*?)</script>', text, re.S)
     if not m:
         raise SystemExit("no data script in " + path)
-    d = json.loads(m.group(1))
+    d = page_data.unpack(json.loads(m.group(1)))   # v1.9.0 packs the page data; older reports are plain JSON
     d.pop("version", None)
     d.pop("tool_version", None)
     drop = set()

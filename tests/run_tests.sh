@@ -206,14 +206,11 @@ chk "html: no region names above the tabs" bash -c "! sed -n '1,/class=\"tabs\"/
 chk "html: account in title" grep -qE '<title>RDS backup compliance - (prod-core \(111111111111\)|111111111111)</title>' "$HTML"
 chk "html: no </script> breakout in data" bash -c "test \"\$(grep -c '</script>' '$HTML')\" -eq 2"
 # Gaps/Issues summary must not repeat Status for NOT YET DUE servers; due dates stay in not_yet_due
-gsum_ok() { python3 - "$1" <<'PY'
+gsum_ok() { python3 - "$1" "$2" <<'PY'
 import json, sys
+sys.path.insert(0, sys.argv[2]); import page_data
 html = open(sys.argv[1], encoding="utf-8").read()
-start = '<script id="data" type="application/json">'
-i = html.find(start)
-assert i >= 0, "no page data"
-j = html.find("</script>", i)
-rows = json.loads(html[i + len(start):j])["rows"]
+rows = page_data.html_data(html)["rows"]
 nyd = [r for r in rows if r.get("status") == "NOT YET DUE"]
 assert nyd, "no NOT YET DUE rows"
 g = {r["identifier"]: r.get("gsum") or "" for r in nyd}
@@ -224,7 +221,7 @@ assert all("full on" in (r.get("not_yet_due") or "") for r in nyd)
 assert "ISSUES = ['nyd'" not in html and "nyd: 'Not yet due'" not in html
 PY
 }
-chk "html: NOT YET DUE is not repeated in the Issues summary" gsum_ok "$HTML"
+chk "html: NOT YET DUE is not repeated in the Issues summary" gsum_ok "$HTML" "$HERE"
 chk "html: Latest weekly / Latest monthly columns and Issue options" bash -c 'grep -q ">Latest weekly" "$0" && grep -q ">Latest monthly" "$0" && grep -q "Latest weekly missed" "$0" && grep -q "Latest monthly missed" "$0"' "$HTML"
 chk "text: LATEST_WEEKLY and LATEST_MONTHLY columns" bash -c 'grep -q $'"'"'\tLATEST_WEEKLY\t'"'"' "$0" && grep -q $'"'"'\tLATEST_MONTHLY\t'"'"' "$0"' "$(ls "$OUT"/o/*.txt | head -1)"
 jqt filesjson '.regions | map(.region) == ["ca-central-1", "us-east-1", "us-west-2"]' "$JSON"
@@ -571,7 +568,7 @@ chk "exc csv: counted_in_compliance_pct yes for excepted rows" python3 -c 'impor
 ET="$(ls "$EX"/on/*.txt)"
 chk "exc text: summary + Exceptions section" bash -c "grep -q 'compliant 4 (incl. 3 exceptions), non-compliant 2' '$ET' && grep -q '^Exceptions: 3 applied (counted as compliant); expiring soon or no longer needed: 2; expired: 1' '$ET' && grep -q 'line 7: 111111111111 gone-db matched no server' '$ET' && grep -q 'COMPLIANT (EXCEPTION)' '$ET'"
 EH="$(ls "$EX"/on/*.html)"
-chk "exc html: exceptions in page data, reason escaped" bash -c "grep -q '\"exc\":{\"entries\":5' '$EH' && ! grep -q '<b>Old</b>' '$EH'"
+chk "exc html: exceptions in page data, reason escaped" bash -c "python3 '$HERE/page_data.py' '$EH' | grep -q '\"exc\":{\"entries\":5' && ! grep -q '<b>Old</b>' '$EH'"
 t exc_nc 0 fleet -P prod -A -F json --non-compliant-only --exceptions "$EX/ok.conf"
 jqt exc_nc '[.rows[].identifier] | sort == ["billing-aurora-mysql","shop-dr-mysql"]' "$OUT/exc_nc.out"
 jqt exc_nc '.totals.exceptions.unmatched | map(.identifier) == ["gone-db"]' "$OUT/exc_nc.out"
@@ -1069,7 +1066,7 @@ t cm_help 0 fleet --help; has cm_help out '--check-mode MODE'; has cm_help out '
 chk "shipped conf: check-mode=schedule is the default" grep -qx 'check-mode=schedule' "$SHIPPED"
 # schedule mode is untouched: byte-identical output to the v1.7.2 release (same settings, frozen clock, default fleet)
 if git -C "$HERE/.." rev-parse -q --verify 'v1.7.2^{commit}' >/dev/null 2>&1; then
-    V172="$OUT/v172"; mkdir -p "$V172"; git -C "$HERE/.." archive v1.7.2 | tar -x -C "$V172"; grep -vE '^(check-mode|attach-html|attach-csv|email-latest-due|attach-prefix)=' "$BASECONF" >"$OUT/base_172.conf"
+    V172="$OUT/v172"; mkdir -p "$V172"; git -C "$HERE/.." archive v1.7.2 | tar -x -C "$V172"; grep -vE '^(check-mode|attach-html|attach-csv|email-latest-due|html-row-batch|attach-prefix)=' "$BASECONF" >"$OUT/base_172.conf"
     same172() { local name="$1" fmt="$2"; shift 2; local o="$OUT/cm172_$name" extra=(); [[ "$name" == *_explicit ]] && extra=(--check-mode schedule)
         cd "$CMW" || return
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$V172/rds_backup_compliance_report.sh" --config "$OUT/base_172.conf" "$@" -F "$fmt" >"$o.old" 2>/dev/null
@@ -1242,6 +1239,50 @@ hasnt ld_merge_off txt 'not found yet'; LD_SCOPE=(-P prod -r us-east-1)
 # mail / mailx send the text part only: it carries the section too
 FAKE_NOW="$LD_SAT" MOCK_NOW="$LD_FRI" em ld_mailx mailx 0 fleet -P prod -r us-east-1 -F json -o '' "${A2[@]}" --alert-on always "${LD_WEEKLY[@]}" --email-latest-due yes
 has ld_mailx.cap body '^Weekly backup not found yet \(DUE\): 6 servers$'
+
+echo "== html-row-batch and the packed page data: faster HTML, same content"
+chk "shipped conf: html-row-batch=500" grep -qx 'html-row-batch=500' "$SHIPPED"
+t hb_cc0 0 fleet --check-config; has hb_cc0 out '^  html-row-batch +500 +conf$'
+t hb_cc1 0 fleet --check-config --html-row-batch 0250; has hb_cc1 out '^  html-row-batch +250 +CLI$'
+mkconf "$OUT/hb_conf.conf" 'html_row_batch = 40'; t hb_cc2 0 fleet --check-config --config "$OUT/hb_conf.conf"; has hb_cc2 out '^  html-row-batch +40 +conf$'
+t hb_bad0 1 fleet --html-row-batch 0; has hb_bad0 err '--html-row-batch must be 1-999999999'
+t hb_bad1 1 fleet --html-row-batch many; has hb_bad1 err '--html-row-batch must be a whole number'
+mkconf "$OUT/hb_badconf.conf" 'html-row-batch=-5'; t hb_badconf 1 fleet --config "$OUT/hb_badconf.conf" --check-config; has hb_badconf err 'conf:[0-9]+: --html-row-batch must be a whole number'
+grep -v '^html-row-batch=' "$BASECONF" >"$OUT/hb_nokey.conf"
+t hb_nokey 1 fleet --config "$OUT/hb_nokey.conf" --check-config; has hb_nokey err 'missing 1 required setting\(s\): html-row-batch'
+t hb_help 0 fleet --help; has hb_help out '--html-row-batch N'
+# the batch changes only the HTML: text / csv / json are the same with any batch
+HB1="$OUT/hb1"; HB2="$OUT/hb2"; mkdir -p "$HB1" "$HB2"
+t hb_r1 0 fleet -P prod,nonprod,dev -A -F html,csv,json,text -o "$HB1" --html-row-batch 2
+t hb_r2 0 fleet -P prod,nonprod,dev -A -F html,csv,json,text -o "$HB2"
+for f in "$HB2"/*; do b="$(basename "$f")"; [[ "$b" == *.html ]] && continue
+    chk "html-row-batch leaves $b unchanged" cmp -s "$f" "$HB1/$b"; done
+HBH="$(ls "$HB1"/*.html | head -1)"; HBH2="$(ls "$HB2"/*.html | head -1)"
+chk "html: page data is packed" grep -q '<script id="data" type="application/json">{"pack":1,' "$HBH"
+chk "html: row batch 2 in the page data" grep -q '"row_batch":2}</script>' "$HBH"
+chk "html: no recovery point stored twice (no full point objects in the rows)" bash -c '! grep -q "\"recovery_points\":\[{\"id\"" "$0"' "$HBH"
+chk "html: no </script> breakout in packed data" bash -c "test \"\$(grep -c '</script>' '$HBH')\" -eq 2"
+# the page's own decoder and tests/page_data.py agree, and both batches carry the same data
+hb_same() { python3 - "$HERE" "$@" <<'PY'
+import json, subprocess, sys
+sys.path.insert(0, sys.argv[1]); import page_data
+a = page_data.html_data(open(sys.argv[2], encoding="utf-8").read())
+b = page_data.html_data(open(sys.argv[3], encoding="utf-8").read())
+assert a == b, "different page data with another html-row-batch"
+if len(sys.argv) > 4:   # node: the decoder embedded in the page itself
+    j = json.loads(subprocess.run(["node", sys.argv[1] + "/page_data.js", sys.argv[2]], capture_output=True, check=True, text=True).stdout)
+    assert j == a, "page decoder and page_data.py differ"
+assert all("@" not in p for r in a["rows"] for p in (r.get("recovery_points") or [])), "recovery point not rebuilt"
+assert sum(len(r.get("recovery_points") or []) for r in a["rows"]) > 0, "fixture has no recovery points"
+PY
+}
+chk "html: same page data with batch 2 and 500 (python decoder)" hb_same "$HBH" "$HBH2"
+if command -v node >/dev/null 2>&1; then chk "html: page decoder = tests/page_data.py" hb_same "$HBH" "$HBH2" node; fi
+if command -v node >/dev/null 2>&1 && [[ -x "${CHROME:-/usr/bin/google-chrome}" ]] && NODE_PATH="${NODE_PATH:-}" node -e 'require("puppeteer-core")' 2>/dev/null; then
+    HBC="$(ls "$HB1"/*.csv | grep -vE '_(backups|orphaned_snapshots|manual_older_than_[0-9]+d)\.csv$' | head -1)"
+    res="$(CSV_CMP="$HBC" node "$HERE/browser_speed.js" "$HBH" 2 ${SHOTS:+"$SHOTS/row_batch"} 2>&1)"; rc=$?
+    if [[ $rc -eq 0 ]]; then ok "browser: row batches, lazy detail, search pause, Export CSV == $(basename "$HBC") $res"; else bad "browser: row batches $res"; fi
+else echo "  skip row-batch browser checks (node + puppeteer-core on NODE_PATH + Chrome not found)"; fi
 
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"

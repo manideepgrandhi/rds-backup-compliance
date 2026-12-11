@@ -159,6 +159,7 @@ The HTML report has two tabs:
   - Click a row (or its ▶ caret, or Enter on it) to open its detail row: full gaps, not-yet-due and warnings, a per-check table (with a Latest column for weekly / monthly), and every AWS Backup recovery point with created date, retention, class, status, whether it counted and why.
   - Export CSV, which exports the filtered rows with exactly the same columns and quoting as the script's CSV.
   - Region errors, if any.
+  - **Large reports (unreleased):** the table shows the first `html-row-batch` servers (shipped `500`) and adds the next batch each time you scroll near the end of the table. The cards, the Per region table, the "N of M shown" count and Export CSV always cover every filtered server. A row's detail is built the first time you open it, and the Search box filters once you pause typing (200 ms). Your browser's own find (Ctrl+F) only finds servers already shown; use the Search box for the rest.
 - **Backups tab:**
   - **Resource:** "All clusters and instances" (the first option) or one cluster or instance.
   - **Backup type:** All types, Manual, Automated or AWS Backup.
@@ -257,6 +258,7 @@ format=html,csv
 output-dir=./reports
 tz=Asia/Kolkata
 non-compliant-only=no
+html-row-batch=500
 log-file=./reports/run.log
 ## ============================== Snapshot audit ==============================
 manual-older-than=90
@@ -342,6 +344,28 @@ rds-backup-compliance/                       <- the folder that holds the script
 ```
 
 The script folder is the real folder of the script (symlinks resolved), not the folder you run it from. Both the settings file and `compliance_exceptions.conf` are tracked and ship in the zip.
+
+### HTML page size and speed: `html-row-batch` (unreleased)
+
+```text
+html-row-batch=500
+```
+
+* **What it does:** the Compliance table shows this many servers when the page opens and adds the same number again each time you scroll near its end, until every filtered server is shown. A filter or search change starts again from the first batch. Any whole number from 1; the CLI option is `--html-row-batch N`. Lower it if a big multi-account page still opens slowly on your laptop. A very large value shows everything at once, as older versions did.
+* **What does not change:** the cards, Per region table, counts, filters, Issues, remembered filters, the Backups tab and both Export CSV buttons work on every server, not only the shown ones. The text, CSV and JSON reports and the e-mail are byte-for-byte the same as before; only the HTML file changes.
+* **Smaller file:** the page data is stored packed: each text value once, field names once, and each AWS Backup recovery point once (the Backups tab and the row detail share it). The page unpacks it when it opens, into exactly the data older versions embedded. `python3 tests/page_data.py REPORT.html` prints it as plain JSON.
+* **Measured** (headless Chrome, mock fleets merged with `--merge`; "4x" = CPU slowed 4 times, like a typical work laptop):
+
+| Servers (accounts) | File size before → after | Table on screen, 1x before → after | Table on screen, 4x before → after | Page busy at open, 4x before → after |
+|---|---|---|---|---|
+| 500 (10) | 5.2 MB → 1.7 MB | 0.43 s → 0.44 s | 2.5 s → 1.3 s | 0.8 s → 0.2 s |
+| 1000 (10) | 10.2 MB → 3.3 MB | 0.83 s → 0.35 s | 3.6 s → 1.5 s | 1.6 s → 0.4 s |
+| 1500 (30) | 15.4 MB → 4.9 MB | 1.28 s → 0.42 s | 6.0 s → 2.0 s | 2.8 s → 0.7 s |
+| 3000 (30) | 30.7 MB → 9.8 MB | 2.44 s → 0.56 s | 12.4 s → 2.4 s | 5.5 s → 1.1 s |
+
+  Typing "aurora" in Search at 3000 servers (1x): 13.2 s → 0.65 s (including the 200 ms pause). Opening a row's detail: 0.69 s → 0.13 s.
+
+* An old conf file must get the new line (copy it from the shipped conf): like every key, `html-row-batch` is required.
 
 ## Report retention: `keep-reports` (v1.7.1)
 
