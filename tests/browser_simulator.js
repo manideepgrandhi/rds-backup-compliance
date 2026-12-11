@@ -51,18 +51,18 @@ const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMP
   // a bad value is refused like the script does
   await g.evaluate(() => { const o = document.getElementById('c_check-mode'); o.add(new Option('weekly', 'weekly')); o.value = 'weekly'; o.dispatchEvent(new Event('input', {bubbles: true})); }); await sleep(60);
   ok(/check-mode must be schedule or counts/.test(await g.evaluate(() => document.getElementById('right').textContent)), 'bad check-mode: the script would not run');
-  // settings reference: the 44 conf keys, check-mode first in Schedule, defaults equal the conf file
+  // settings reference: the 45 conf keys, check-mode first in Schedule, defaults equal the conf file
   await g.evaluate(() => window.__tabs.showTab('settings')); await sleep(250);
   const ref = await g.evaluate(() => ({intro: document.querySelector('#tab-ref .runintro').textContent, sets: [...document.querySelectorAll('#tab-ref .set')].map(s => ({k: s.querySelector('code.key').textContent, d: s.querySelector('.dflt code').textContent, g: s.dataset.g, kind: s.dataset.kind, txt: s.textContent}))}));
   const keys = ref.sets.map(s => s.k).filter(k => /^[a-z][a-z-]*$/.test(k) && k in conf);
-  eq(Object.keys(conf).length, 44, 'the shipped conf has 44 settings');
-  eq(keys.slice().sort(), Object.keys(conf).sort(), 'the Settings reference lists exactly the 44 conf keys');
-  ok(/44 key=value settings/.test(ref.intro), 'intro says 44 settings: ' + ref.intro.slice(0, 160));
+  eq(Object.keys(conf).length, 45, 'the shipped conf has 45 settings');
+  eq(keys.slice().sort(), Object.keys(conf).sort(), 'the Settings reference lists exactly the 45 conf keys');
+  ok(/45 key=value settings/.test(ref.intro), 'intro says 45 settings: ' + ref.intro.slice(0, 160));
   eq(ref.sets.filter(s => s.g === 'schedule')[0].k, 'check-mode', 'check-mode is the first Schedule setting (as in the conf)');
   ref.sets.forEach(s => { if (s.k in conf) { const want = conf[s.k] === '' ? '(empty)' : conf[s.k]; ok(s.d === want, 'default of ' + s.k + ' is ' + s.d + ', conf has ' + want); } });
   const get = k => ref.sets.find(s => s.k === k) || {txt: ''};
   ok(/schedule.*counts/.test(get('check-mode').txt) && /--check-mode MODE/.test(get('check-mode').txt) && /weekly-weekday, monthly-rule and tolerance-days/.test(get('check-mode').txt), 'check-mode entry: values, flag, ignored settings');
-  ['attach-html', 'attach-csv', 'attach-prefix'].forEach(k => ok(get(k).txt.length > 100 && new RegExp('--' + k).test(get(k).txt), k + ' entry present with its flag'));
+  ['attach-html', 'attach-csv', 'email-latest-due', 'attach-prefix'].forEach(k => ok(get(k).txt.length > 100 && new RegExp('--' + k).test(get(k).txt), k + ' entry present with its flag'));
   ok(/short file names|sendmail/.test(get('attach-prefix').txt + get('attach-html').txt), 'attach entries describe the short attachment names / sendmail');
   ['weekly-weekday', 'monthly-rule', 'tolerance-days'].forEach(k => ok(/Ignored when check-mode=counts/.test(get(k).txt), k + ' says it is ignored in counts mode'));
   if (shots) { await g.evaluate(() => document.getElementById('grp-schedule').scrollIntoView()); await sleep(150); await g.screenshot({path: path.join(shots, 'sim-settings.png')}); }

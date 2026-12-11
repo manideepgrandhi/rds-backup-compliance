@@ -33,6 +33,7 @@
 # Report retention (v1.7.1): keep-reports=N deletes this tool's report files older than N days from output-dir.
 # E-mail (v1.7.1, HTML body unreleased): alert-email / alert-from / alert-on send a short HTML summary (text fallback) with sendmail;
 #   attach-html / attach-csv attach the interactive HTML report and the compliance CSV (short names from attach-prefix). mail / mailx send the text only.
+#   email-latest-due=yes (unreleased) adds "Weekly / Monthly backup not found yet (DUE)" lists to the e-mail body; status, totals and reports are unchanged.
 # Output: text | csv | json | html. Exit: 0 ok, 5 NON-COMPLIANT with --fail-on-noncompliant, 1 usage / config, 2 pre-check,
 #         3 bad --merge input, 4 output error, 130 interrupted. Logic and rendering live in lib/*.jq.
 
@@ -58,7 +59,7 @@ readonly REPORT_EXTS="html csv json txt"  # extensions keep-reports may delete (
 readonly -a REQUIRED_KEYS=(profile region all-regions engine identifier
     check-mode daily daily-max-age weekly-weekday weekly-retention-days monthly-rule monthly monthly-retention-days replica-exempt-engines
     format output-dir tz non-compliant-only log-file manual-older-than snapshot-price-per-gb keep-reports
-    alert-email alert-from alert-on attach-html attach-csv attach-prefix exceptions
+    alert-email alert-from alert-on attach-html attach-csv email-latest-due attach-prefix exceptions
     weekly weekly-window-days weekly-days monthly-days tolerance-days daily-retention-days retention-tolerance-days yearly
     parallel prefix aws-timeout max-attempts mail-timeout fail-on-noncompliant save-data)
 readonly DATA_SCHEMA="rds_backup_compliance_data" DATA_SCHEMA_VERSION=1
@@ -76,7 +77,7 @@ WEEKLY_MIN_DAYS=""; WEEKLY_MAX_DAYS=""; MONTHLY_MIN_DAYS=""; MONTHLY_MAX_DAYS=""
 WEEKLY_WEEKDAY=""; MONTHLY_RULE=""; TOLERANCE_DAYS=""; WEEKLY_WINDOW_DAYS=""; PARALLEL=""
 DAILY_RETENTION_DAYS=""; WEEKLY_RETENTION_DAYS=""; MONTHLY_RETENTION_DAYS=""; RET_TOLERANCE_DAYS=""
 NC_ONLY=""; FAIL_ON_NC=""; SAVE_DATA=""; LOG_FILE=""; AWS_TIMEOUT=""; MAX_ATTEMPTS=""; KEEP_REPORTS=""
-ALERT_FROM=""; ALERT_ON=""; MAIL_TIMEOUT=""; ATTACH_HTML=""; ATTACH_CSV=""; ATTACH_PREFIX=""
+ALERT_FROM=""; ALERT_ON=""; MAIL_TIMEOUT=""; ATTACH_HTML=""; ATTACH_CSV=""; EMAIL_LATEST_DUE=""; ATTACH_PREFIX=""
 CONFIG_FILE=""; CONFIG_AUTO=0; CHECK_CONFIG=0; ALERT_TEST=0
 BG_PIDS=(); SCAN_PAR=0; HAVE_WAIT_N=0
 KEEP_WORKDIR=0; DRY_RUN=0; VERBOSE=0; SAVE_DATA_FILE=""; MERGE=0
@@ -175,6 +176,8 @@ E-mail (sendmail preferred: HTML body, text fallback, optional attachments; mail
       --alert-on WHEN       noncompliant (NON-COMPLIANT found or AWS errors) | always                   [$ALERT_ON]
       --attach-html YES|NO  Attach the interactive HTML report (sendmail)                               [$(yn "$ATTACH_HTML")]
       --attach-csv YES|NO   Attach the compliance CSV (sendmail)                                        [$(yn "$ATTACH_CSV")]
+      --email-latest-due YES|NO  Also list, in the e-mail body, the servers whose latest weekly / monthly
+                            backup is DUE (window still open, no backup yet), so the team can rerun them   [$(yn "$EMAIL_LATEST_DUE")]
       --attach-prefix NAME  Short attachment names: NAME_YYYY-MM-DD.html / .csv (sendmail). Files on disk keep their full names  [$ATTACH_PREFIX]
       --alert-test          Send a test e-mail and exit (no AWS calls)
       --mail-timeout SEC    Seconds the mail command may take                                           [$MAIL_TIMEOUT]
@@ -303,6 +306,7 @@ set_opt_apply() {
         alert-on) case "${v,,}" in noncompliant|always) ALERT_ON="${v,,}" ;; *) die 1 "--alert-on must be noncompliant or always (got '$v')" ;; esac ;;
         attach-html) bool_set ATTACH_HTML --attach-html "$v" ;;
         attach-csv) bool_set ATTACH_CSV --attach-csv "$v" ;;
+        email-latest-due) bool_set EMAIL_LATEST_DUE --email-latest-due "$v" ;;
         attach-prefix) [[ -n "$v" && "$v" =~ ^[A-Za-z0-9._-]+$ ]] || die 1 "--attach-prefix must be a non-empty name of letters, digits, dot, underscore or hyphen (got '$v')"; ATTACH_PREFIX="$v" ;;
         mail-timeout) int_ok --mail-timeout "$v"; (( v >= 1 )) || die 1 "--mail-timeout must be at least 1 second"; MAIL_TIMEOUT="$v" ;;
         *) return 1 ;;
@@ -389,7 +393,7 @@ parse_args() {
             --keep-workdir) KEEP_WORKDIR=1 ;; --dry-run) DRY_RUN=1 ;; -v|--verbose) VERBOSE=1 ;;
             --save-data) set_opt save-data yes; if [[ $# -ge 2 && "$2" != -* ]]; then SAVE_DATA_FILE="$2"; shift; fi ;;
             --merge) MERGE=1; while [[ $# -ge 2 && "$2" != -* ]]; do MERGE_ARGS+=("$2"); shift; done ;;
-            --check-mode|--daily|--daily-max-age|--weekly|--monthly|--yearly|--weekly-days|--monthly-max-days|--monthly-days|--daily-retention-days|--weekly-retention-days|--monthly-retention-days|--retention-tolerance-days|--weekly-weekday|--monthly-rule|--tolerance-days|--parallel|--weekly-window-days|--prefix|--tz|--aws-timeout|--max-attempts|--manual-older-than|--snapshot-price-per-gb|--replica-exempt-engines|--exceptions|--keep-reports|--alert-email|--alert-from|--alert-on|--attach-html|--attach-csv|--attach-prefix|--mail-timeout)
+            --check-mode|--daily|--daily-max-age|--weekly|--monthly|--yearly|--weekly-days|--monthly-max-days|--monthly-days|--daily-retention-days|--weekly-retention-days|--monthly-retention-days|--retention-tolerance-days|--weekly-weekday|--monthly-rule|--tolerance-days|--parallel|--weekly-window-days|--prefix|--tz|--aws-timeout|--max-attempts|--manual-older-than|--snapshot-price-per-gb|--replica-exempt-engines|--exceptions|--keep-reports|--alert-email|--alert-from|--alert-on|--attach-html|--attach-csv|--email-latest-due|--attach-prefix|--mail-timeout)
                 need_arg "$1" $#; set_opt "${1#--}" "$2"; shift ;;
             --*=*) set_opt "${1%%=*}" "${1#*=}" 2>/dev/null || die 1 "Unknown option: $1"; ;;
             *) die 1 "Unknown option: $1 (see --help)" ;;
@@ -528,7 +532,7 @@ setting_value() {
         non-compliant-only) yn "$NC_ONLY" ;; log-file) echo "$LOG_FILE" ;; manual-older-than) echo "${MANUAL_OLDER:-(empty = off)}" ;;
         snapshot-price-per-gb) echo "$SNAP_PRICE" ;; keep-reports) if (( KEEP_REPORTS )); then echo "$KEEP_REPORTS days"; else echo "0 = keep all"; fi ;;
         alert-email) (IFS=,; echo "${ALERT_EMAILS[*]:-(empty = off)}") ;; alert-from) echo "$ALERT_FROM" ;; alert-on) echo "$ALERT_ON" ;;
-        attach-html) yn "$ATTACH_HTML" ;; attach-csv) yn "$ATTACH_CSV" ;; attach-prefix) echo "$ATTACH_PREFIX" ;;
+        attach-html) yn "$ATTACH_HTML" ;; attach-csv) yn "$ATTACH_CSV" ;; email-latest-due) yn "$EMAIL_LATEST_DUE" ;; attach-prefix) echo "$ATTACH_PREFIX" ;;
         exceptions) echo "$EXC_FILE" ;; weekly) echo "$WEEKLY" ;;
         weekly-window-days) echo "${WEEKLY_WINDOW_DAYS:-= weekly-retention-days ($WEEKLY_RETENTION_DAYS)}" ;;
         weekly-days) echo "$WEEKLY_MIN_DAYS-$WEEKLY_MAX_DAYS" ;; monthly-days) echo "$MONTHLY_MIN_DAYS-$MONTHLY_MAX_DAYS" ;;
@@ -571,6 +575,7 @@ check_config() {
     echo; if (( ${#ALERT_EMAILS[@]} )); then
         mailer="$(find_mailer)"
         echo "E-mail: to ${ALERT_EMAILS[*]} when $( [[ "$ALERT_ON" == always ]] && echo "every run" || echo "NON-COMPLIANT or AWS errors")"
+        (( EMAIL_LATEST_DUE )) && echo "  also lists servers whose latest weekly / monthly backup is DUE (email-latest-due)"
         case "$mailer" in
             "") echo "  mail command: none found (mail, mailx, sendmail): the run would only log a warning" ;;
             *sendmail)
@@ -686,10 +691,11 @@ is_compliance_csv() {
 alert_bodies() {
     local data="$1" host="$2" when="$3" text_out="$4" html_out="$5" tool
     tool="$SCRIPT_NAME v$SCRIPT_VERSION"
+    local due=false; (( EMAIL_LATEST_DUE )) && due=true
     render json "$data" | jqv -r -f "$LIBDIR/alert_email.jq" --arg mode text --arg host "$host" \
-        --arg tool "$tool" --arg when "$when" >"$text_out" || return 1
+        --arg tool "$tool" --arg when "$when" --argjson latest_due "$due" >"$text_out" || return 1
     render json "$data" | jqv -r -f "$LIBDIR/alert_email.jq" --arg mode html --arg host "$host" \
-        --arg tool "$tool" --arg when "$when" >"$html_out" || return 1
+        --arg tool "$tool" --arg when "$when" --argjson latest_due "$due" >"$html_out" || return 1
     return 0
 }
 # send_alerts [test]: build the HTML+text summary and e-mail it to alert-email. With

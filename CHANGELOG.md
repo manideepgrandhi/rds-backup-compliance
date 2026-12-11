@@ -4,6 +4,9 @@ Plain-English features for each published release. The What's new page is built 
 
 ## Unreleased
 
+- New setting `email-latest-due` (default `no`, option `--email-latest-due YES|NO`). When `yes`, the alert e-mail (HTML and text) lists the servers whose latest weekly or monthly backup is `DUE`, in two sections after the NON-COMPLIANT list: "Weekly backup not found yet (DUE)" and "Monthly backup not found yet (DUE)". Each row shows account, server, region, engine and the expected day, so a Saturday or first-Sunday run tells the team what to rerun. A section shows only when it has rows and its check is on (`--weekly 0` / `--monthly 0` hide it). Servers too new for the slot, replicas, `UNKNOWN` servers and servers with an exception are left out. Status, totals, the subject, `alert-on` and the report files do not change, and with the option off the e-mail is the same as before. It works with `--merge` too
+- The settings file now has 45 settings. A conf file of your own must contain the new `email-latest-due` line (copy it from the shipped conf), as for any required setting
+
 ## 1.8.6
 
 Released 2 Dec 2026 (IST).
