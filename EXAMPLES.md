@@ -474,6 +474,111 @@ shop-aurora-mysql	7/7	4/4	MISSED	12/12	OK	COMPLIANT	latest weekly missed
 
 `billing-aurora-mysql` is missing an older Saturday, so the weekly count is 3/4, but Latest weekly is `OK` because the latest Saturday did land. `shop-aurora-mysql` missed that latest Saturday: in `schedule` mode it stays NON-COMPLIANT (`weekly 3/4 missing Sat 21 Nov`, plus `latest weekly missed`). In `counts` mode the Monday point brings the count back to 4/4 and Status is COMPLIANT; Latest weekly stays `MISSED` and Issues is only `latest weekly missed`. `fresh-pg` is still building up, so both Latest columns are `DUE` and there is no latest-missed note.
 
+### 13. Weekend alerts for missing weekly and monthly backups
+
+On the evening of the backup day the window for this week's weekly backup (and this month's monthly backup) is usually still open, so a server with no backup yet shows `DUE` in the **Latest weekly** / **Latest monthly** column, not `MISSED`. The alert e-mail normally lists only NON-COMPLIANT servers, so the team could not see which servers to rerun. Set `email-latest-due=yes` (or `--email-latest-due yes`) and the e-mail body also gets these sections, after the NON-COMPLIANT list, in both the HTML and the text part:
+
+* **Weekly backup not found yet (DUE): N servers**
+* **Monthly backup not found yet (DUE): N servers**
+
+Each row shows the account, server, region, engine and the expected day (the Saturday or first Sunday the backup was due on). A section appears only when it has rows, and only for a check that is on: `--monthly 0` never shows the monthly section, `--weekly 0` never shows the weekly one. Left out: servers that are `DUE` only because they are too new (created on or after the expected day), replicas (`N/A`), `UNKNOWN` servers and servers covered by an exception. Status, totals, the subject line, `alert-on` and the report files do not change. It works with `--merge` too. With the default `email-latest-due=no` the e-mail is exactly the same as before.
+
+The cron lines below run on a jump box in IST. Use `alert-on always`, because a server that is only `DUE` does not make the run NON-COMPLIANT, so `alert-on noncompliant` would send nothing. Set `alert-email` in the conf first (it is empty in the shipped file); the checks that are not wanted are switched off on the command line:
+```text
+CRON_TZ=Asia/Kolkata
+# Saturday 6:00 PM IST: weekly backups only, list the servers with no backup yet
+0 18 * * 6  /home/ec2-user/rds-backup-compliance/rds_backup_compliance_report.sh --daily 0 --daily-max-age 100000 --monthly 0 --weekly-weekday sat --tolerance-days 1 --alert-on always --attach-html no --attach-csv no --email-latest-due yes >> /home/ec2-user/logs/backup_weekly_due.log 2>&1
+# First Sunday of the month, 6:00 PM IST: monthly backups only (cron cannot say "first Sunday", so days 1-7 plus a Sunday test; \% is needed in a crontab)
+0 18 1-7 * *  [ "$(date +\%u)" = 7 ] && /home/ec2-user/rds-backup-compliance/rds_backup_compliance_report.sh --daily 0 --daily-max-age 100000 --weekly 0 --tolerance-days 1 --alert-on always --attach-html no --attach-csv no --email-latest-due yes >> /home/ec2-user/logs/backup_monthly_due.log 2>&1
+# Monday 6:00 AM IST: the full report with the conf defaults; servers the team fixed now show COMPLIANT
+0 6 * * 1  /home/ec2-user/rds-backup-compliance/rds_backup_compliance_report.sh >> /home/ec2-user/logs/backup_full_monday.log 2>&1
+```
+The Saturday e-mail below is real output of the first line against the test mock, with the clock set to Saturday 12 Dec 2026, 6:00 PM IST. The mock has no backup from this Saturday yet, so all six servers are `DUE`. (`billing-aurora-mysql` also shows in the NON-COMPLIANT list because it missed an older Saturday.)
+```bash
+./rds_backup_compliance_report.sh --daily 0 --daily-max-age 100000 --monthly 0 --weekly-weekday sat --tolerance-days 1 --alert-on always --attach-html no --attach-csv no --email-latest-due yes
+```
+```text
+Subject: [rds_backup_compliance] NON-COMPLIANT: 1 non-compliant of 6, 75% compliant
+
+RDS backup compliance: NON-COMPLIANT
+1 non-compliant of 6 servers, 75% compliant
+
+Accounts: prod-payments (111111111111)
+Resources: 6
+Compliant: 3
+Non-compliant: 1
+Not yet due: 2
+Unknown: 0
+Compliance: 75% (3 of 4; not yet due not counted)
+
+NON-COMPLIANT servers (1):
+
+Account                       Server                Region     Engine        What's missing
+----------------------------  --------------------  ---------  ------------  -----------------------------
+prod-payments (111111111111)  billing-aurora-mysql  us-east-1  aurora-mysql  weekly 3/4 missing Sat 28 Nov
+
+Weekly backup not found yet (DUE): 6 servers
+
+Account                       Server                Region     Engine             Expected
+----------------------------  --------------------  ---------  -----------------  ----------
+prod-payments (111111111111)  billing-aurora-mysql  us-east-1  aurora-mysql       Sat 12 Dec
+prod-payments (111111111111)  fresh-pg              us-east-1  postgres           Sat 12 Dec
+prod-payments (111111111111)  legacy-mysql          us-east-1  mysql              Sat 12 Dec
+prod-payments (111111111111)  new-aurora-pg16       us-east-1  aurora-postgresql  Sat 12 Dec
+prod-payments (111111111111)  orders-aurora-pg15    us-east-1  aurora-postgresql  Sat 12 Dec
+prod-payments (111111111111)  reports-pg            us-east-1  postgres           Sat 12 Dec
+
+rds_backup_compliance_report.sh v1.8.6 · jumpbox-01 · 2026-12-12 18:00:00 IST
+```
+The first-Sunday e-mail, same mock, clock set to Sunday 6 Dec 2026, 6:00 PM IST, with no monthly backup for that Sunday yet (weekly is off, so there is no weekly section):
+```bash
+./rds_backup_compliance_report.sh --daily 0 --daily-max-age 100000 --weekly 0 --tolerance-days 1 --alert-on always --attach-html no --attach-csv no --email-latest-due yes
+```
+```text
+Subject: [rds_backup_compliance] COMPLIANT: 0 non-compliant of 6, 100% compliant
+
+RDS backup compliance: COMPLIANT
+0 non-compliant of 6 servers, 100% compliant
+
+Accounts: prod-payments (111111111111)
+Resources: 6
+Compliant: 4
+Non-compliant: 0
+Not yet due: 2
+Unknown: 0
+Compliance: 100% (4 of 4; not yet due not counted)
+
+No NON-COMPLIANT servers.
+
+Monthly backup not found yet (DUE): 6 servers
+
+Account                       Server                Region     Engine             Expected
+----------------------------  --------------------  ---------  -----------------  ----------
+prod-payments (111111111111)  billing-aurora-mysql  us-east-1  aurora-mysql       Sun 06 Dec
+prod-payments (111111111111)  fresh-pg              us-east-1  postgres           Sun 06 Dec
+prod-payments (111111111111)  legacy-mysql          us-east-1  mysql              Sun 06 Dec
+prod-payments (111111111111)  new-aurora-pg16       us-east-1  aurora-postgresql  Sun 06 Dec
+prod-payments (111111111111)  orders-aurora-pg15    us-east-1  aurora-postgresql  Sun 06 Dec
+prod-payments (111111111111)  reports-pg            us-east-1  postgres           Sun 06 Dec
+
+rds_backup_compliance_report.sh v1.8.6 · jumpbox-01 · 2026-12-06 18:00:00 IST
+```
+The subject says COMPLIANT because no server is NON-COMPLIANT; the DUE sections are the part to act on.
+
+**What the team does.** For each server in a DUE section, start an on-demand AWS Backup job whose retention falls in the weekly or monthly class from the conf (`weekly-days=25-40`, `monthly-days=300-400`):
+```bash
+# weekly: 30 days is inside the 25-40 day weekly class
+aws backup start-backup-job --backup-vault-name <vault> --resource-arn <arn> --iam-role-arn <role> --lifecycle DeleteAfterDays=30
+# monthly: 365 days is inside the 300-400 day monthly class
+aws backup start-backup-job --backup-vault-name <vault> --resource-arn <arn> --iam-role-arn <role> --lifecycle DeleteAfterDays=365
+```
+The rerun counts only if it starts inside the tolerance window of the expected day (`tolerance-days=1`, UTC days):
+
+* **Weekly (Saturday):** start it before **Monday 5:29 AM IST**.
+* **Monthly (first Sunday):** start it before **Tuesday 5:29 AM IST**.
+
+A job that starts later, or with a retention outside the class, still shows as missed in the Monday full report. When the rerun is done, Monday's full report shows the server as COMPLIANT.
+
 ## v1.3.0
 
 ```bash
