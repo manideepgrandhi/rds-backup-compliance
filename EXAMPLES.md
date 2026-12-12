@@ -265,6 +265,12 @@ From: rds-reports@example.com
 To: dba-team@example.com,oncall@example.com
 Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 25% compliant
 
+What to do:
+  DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
+
 RDS backup compliance: NON-COMPLIANT
 3 non-compliant of 6 servers, 25% compliant
 
@@ -476,7 +482,7 @@ shop-aurora-mysql	7/7	4/4	MISSED	12/12	OK	COMPLIANT	latest weekly missed
 
 ### 13. Monday check for missing weekly and monthly backups
 
-One cron job on Monday at 6:00 AM IST replaces the weekend runs. With `--tolerance-days 2`, a backup taken on Monday still counts for Saturday's weekly backup and, in the first week of a month, for the first Sunday's monthly backup. The e-mail carries the HTML and CSV reports as attachments (the conf defaults `attach-html=yes` and `attach-csv=yes`). On Monday the team opens the attached CSV (or the HTML), filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED`, and takes the missing backups before **Tuesday 5:29 AM IST** (Monday 23:59 UTC).
+One cron job on Monday at 6:00 AM IST replaces the weekend runs. With `--tolerance-days 2`, a backup taken on Monday still counts for Saturday's weekly backup and, in the first week of a month, for the first Sunday's monthly backup. The e-mail carries the HTML and CSV reports as attachments (the conf defaults `attach-html=yes` and `attach-csv=yes`). On Monday the team opens the attached CSV (or the HTML), filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED`, and takes the missing backups by **Tuesday 5:30 AM IST**.
 
 `DUE` means the latest slot's window is still open and no backup is there yet. `MISSED` means the window has closed without a backup. A latest miss is only an Issues note; it does not change Status by itself. See example 12.
 
@@ -492,9 +498,17 @@ The sample below is real output of that command against the test mock, 3 account
 ./rds_backup_compliance_report.sh -P prod,nonprod,dev --tolerance-days 2 --alert-on always
 ```
 
+The e-mail starts with a **What to do** box: four fixed instruction lines, always shown whatever the server statuses (HTML body and text fallback), with no new setting.
+
 E-mail text part:
 ```text
 Subject: [rds_backup_compliance] NON-COMPLIANT: 6 non-compliant of 14, 50% compliant
+
+What to do:
+  DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
 
 RDS backup compliance: NON-COMPLIANT
 6 non-compliant of 14 servers, 50% compliant
@@ -857,6 +871,12 @@ Sample e-mail (fake accounts; plain-text fallback). The HTML body shows the same
 
 ```text
 Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 25% compliant
+
+What to do:
+  DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
 
 RDS backup compliance: NON-COMPLIANT
 3 non-compliant of 6 servers, 25% compliant
