@@ -1151,94 +1151,47 @@ if [[ -x /workspace/tools/jq-1.6 ]]; then
     chk "jq 1.6 --merge matches this jq (schedule, frozen clock)" cmp -s <(jq -S . "$OUT/cm_merge_s.out") <(jq -S . "$OUT/jq16.out")
 else echo "  skip jq 1.6 run (/workspace/tools/jq-1.6 not found)"; fi
 
-echo "== email-latest-due: weekly / monthly DUE servers listed in the alert e-mail"
-# the setting: shipped as no, validated, shown by --check-config and --help, a required key
-chk "shipped conf: email-latest-due=no" grep -qx 'email-latest-due=no' "$SHIPPED"
-t ld_cc0 0 fleet --check-config; has ld_cc0 out '^  email-latest-due +no +conf$'
-t ld_cc1 0 fleet --check-config --email-latest-due YES; has ld_cc1 out '^  email-latest-due +yes +CLI$'
-mkconf "$OUT/ld_on.conf" 'email-latest-due=on'; t ld_cc2 0 fleet --check-config --config "$OUT/ld_on.conf" --alert-email dba@example.com
-has ld_cc2 out '^  email-latest-due +yes +conf$'; has ld_cc2 out 'also lists servers whose latest weekly / monthly backup is DUE'
-t ld_cc3 0 fleet --check-config --alert-email dba@example.com; hasnt ld_cc3 out 'also lists servers'
-t ld_bad 1 fleet --email-latest-due maybe; has ld_bad err '--email-latest-due must be yes or no'
-mkconf "$OUT/ld_badconf.conf" 'email-latest-due=sometimes'; t ld_badconf 1 fleet --config "$OUT/ld_badconf.conf" --check-config; has ld_badconf err 'conf:[0-9]+: --email-latest-due must be yes or no'
-grep -v '^email-latest-due=' "$BASECONF" >"$OUT/ld_nokey.conf"
-t ld_nokey 1 fleet --config "$OUT/ld_nokey.conf" --check-config; has ld_nokey err 'missing 1 required setting\(s\): email-latest-due'
-t ld_help 0 fleet --help; has ld_help out '--email-latest-due YES\|NO'
-# jq rules on crafted documents (who is listed, who is left out, singular wording, text and HTML), jq 1.7 and 1.6
-chk "DUE lists: too new, N/A, UNKNOWN, exception, off checks and empty sections are left out" python3 "$HERE/check_alert_mime.py" due "$LIBD/alert_email.jq"
-if [[ -x /workspace/tools/jq-1.6 ]]; then
-    mkdir -p "$OUT/ld_jq16"; ln -sf /workspace/tools/jq-1.6 "$OUT/ld_jq16/jq"
-    chk "DUE lists: same result with jq 1.6" env PATH="$OUT/ld_jq16:$PATH" python3 "$HERE/check_alert_mime.py" due "$LIBD/alert_email.jq"
-fi
-# mock runs. Saturday 12 Dec 2026 18:00 IST = 12:30 UTC, the mock still has no Saturday point (it was made on Friday 20:00 UTC).
-LD_SAT="$(date -u -d '2026-12-12 12:30:00' +%s)"; LD_FRI="$(date -u -d '2026-12-11 20:00:00' +%s)"; LD_SAT4="$(date -u -d '2026-12-12 04:00:00' +%s)"
-LD_SUN="$(date -u -d '2026-12-06 12:30:00' +%s)"; LD_SUN_PREV="$(date -u -d '2026-12-05 20:00:00' +%s)"; LD_SUN3="$(date -u -d '2026-12-06 03:00:00' +%s)"
+echo "== email-latest-due removed: old conf lines and CLI flags are accepted and ignored"
+# v1.9.0 added email-latest-due (a required key). It is removed again: not in the shipped conf, not required,
+# and an old line or flag is silently ignored, so the e-mail never gets the DUE sections.
+chk "shipped conf: no email-latest-due line" bash -c "! grep -q 'email-latest-due' '$SHIPPED'"
+t rl_cc0 0 fleet --check-config; hasnt rl_cc0 out 'email-latest-due'; hasnt rl_cc0 err 'email-latest-due'
+grep -v '^email-latest-due=' "$BASECONF" >"$OUT/rl_nokey.conf"
+t rl_nokey 0 fleet --config "$OUT/rl_nokey.conf" --check-config
+t rl_help 0 fleet --help; has rl_help out '--email-latest-due YES\|NO +Deprecated, ignored'
+mkconf "$OUT/rl_old.conf" 'email-latest-due=yes'
+t rl_old 0 fleet --config "$OUT/rl_old.conf" --check-config; hasnt rl_old err 'unknown key|email-latest-due'
+mkconf "$OUT/rl_weird.conf" 'EMAIL_LATEST_DUE = SOMETIMES'
+t rl_weird 0 fleet --config "$OUT/rl_weird.conf" --check-config; hasnt rl_weird err 'email-latest-due'
+cp "$OUT/rl_old.conf" "$OUT/rl_twice.conf"; printf 'email_latest_due=no\n' >>"$OUT/rl_twice.conf"
+t rl_twice 0 fleet --config "$OUT/rl_twice.conf" --check-config; hasnt rl_twice err 'set twice'
+t rl_cli1 0 fleet --check-config --email-latest-due yes; hasnt rl_cli1 err 'email-latest-due'
+t rl_cli2 0 fleet --check-config --email-latest-due=maybe
+t rl_cli3 0 fleet --check-config --email-latest-due
+t rl_cli4 0 fleet --check-config --email-latest-due -P prod; has rl_cli4 out '^  profile +prod +CLI$'
+t rl_cli5 0 fleet --config "$OUT/rl_old.conf" --check-config --email-latest-due yes
+t rl_unknown 1 fleet --check-config --email-latest-duex yes; has rl_unknown err 'Unknown option'
+mkconf "$OUT/rl_other.conf" 'no-such-key=1'
+t rl_other 1 fleet --config "$OUT/rl_other.conf" --check-config; has rl_other err "unknown key 'no-such-key'"
+# Saturday 12 Dec 2026 18:00 IST: in v1.9.0 with email-latest-due=yes the e-mail listed the weekly DUE servers; now it does not
+LD_SAT="$(date -u -d '2026-12-12 12:30:00' +%s)"; LD_FRI="$(date -u -d '2026-12-11 20:00:00' +%s)"
 LD_WEEKLY=(--daily 0 --daily-max-age 100000 --monthly 0 --weekly-weekday sat --tolerance-days 1)
-LD_MONTHLY=(--daily 0 --daily-max-age 100000 --weekly 0 --tolerance-days 1)
-# ld NAME FAKE_NOW MOCK_NOW MOCK_EXTRA ARGS...: prod us-east-1, sendmail, alert-on always, no attachments; the JSON report goes to $OUT/NAME.out,
-# the e-mail text and HTML parts to $OUT/NAME.txt / .html
-LD_SCOPE=(-P prod -r us-east-1)
-ld() { local name="$1" fn="$2" mn="$3" mex="$4"; shift 4
-       FAKE_NOW="$fn" MOCK_NOW="$mn" MOCK_EXTRA="$mex" em "$name" sendmail 0 fleet "${LD_SCOPE[@]}" -F json -o '' "${A2[@]}" --alert-on always --attach-html no --attach-csv no "$@"
+RLD="$OUT/rl_mail"; mkdir -p "$RLD"
+rl() { local name="$1"; shift
+       FAKE_NOW="$LD_SAT" MOCK_NOW="$LD_FRI" em "$name" sendmail 0 fleet -P prod -r us-east-1 -F html,csv,json -o "$RLD/$name" "${A2[@]}" --alert-on always "${LD_WEEKLY[@]}" "$@"
        python3 "$HERE/check_alert_mime.py" part "$OUT/$name.cap.body" text >"$OUT/$name.txt" 2>/dev/null
        python3 "$HERE/check_alert_mime.py" part "$OUT/$name.cap.body" html >"$OUT/$name.html" 2>/dev/null; }
-# Saturday weekly, option on: every server without this Saturday's backup is listed, with the slot day
-ld ld_sat_on "$LD_SAT" "$LD_FRI" "" "${LD_WEEKLY[@]}" --email-latest-due yes
-has ld_sat_on txt '^Weekly backup not found yet \(DUE\): 6 servers$'
-has ld_sat_on txt '^Account +Server +Region +Engine +Expected *$'
-has ld_sat_on txt '^prod-core \(111111111111\) +billing-aurora-mysql +us-east-1 +aurora-mysql +Sat 12 Dec$'
-has ld_sat_on txt '^prod-core \(111111111111\) +new-aurora-pg16 +us-east-1 +aurora-postgresql +Sat 12 Dec$'
-has ld_sat_on txt '^NON-COMPLIANT servers \(1\):$'
-chk "DUE section sits after the NON-COMPLIANT list" bash -c "[[ \$(grep -n '^NON-COMPLIANT servers' '$OUT/ld_sat_on.txt' | cut -d: -f1) -lt \$(grep -n '^Weekly backup not found' '$OUT/ld_sat_on.txt' | cut -d: -f1) ]]"
-hasnt ld_sat_on txt 'Monthly backup not found'
-has ld_sat_on html 'Weekly backup not found yet \(DUE\): 6 servers</td>'; has ld_sat_on html '>Expected</th>'; has ld_sat_on html '>Sat 12 Dec</td>'
-hasnt ld_sat_on html 'Monthly backup not found'
-jqt ld_sat_on '[.rows[].latest_weekly.st] | all(. == "DUE")' "$OUT/ld_sat_on.out"
-# option off (explicit, and the shipped default): no section anywhere, and the same e-mail text as with the option on minus the new section
-ld ld_sat_off "$LD_SAT" "$LD_FRI" "" "${LD_WEEKLY[@]}" --email-latest-due no
-ld ld_sat_def "$LD_SAT" "$LD_FRI" "" "${LD_WEEKLY[@]}"
-for n in ld_sat_off ld_sat_def; do hasnt $n txt 'not found yet'; hasnt $n html 'not found yet'; hasnt $n html '>Expected<'; done
-chk "option off: the explicit no and the default give the same e-mail" bash -c "diff <(sed -E 's/rds_bcr(_alt)?_[0-9]+_[0-9]+/B/g' '$OUT/ld_sat_off.cap.body') <(sed -E 's/rds_bcr(_alt)?_[0-9]+_[0-9]+/B/g' '$OUT/ld_sat_def.cap.body') >/dev/null"
-chk "option on: the text part is the option-off text plus only the DUE section" bash -c "diff <(awk '/^(Weekly|Monthly) backup not found yet/ {skip=2} skip>0 { if (\$0 == \"\") skip--; next } {print}' '$OUT/ld_sat_on.txt') '$OUT/ld_sat_off.txt' >/dev/null"
-chk "option on: subject, status, totals and the JSON report are the same as option off" cmp -s "$OUT/ld_sat_on.out" "$OUT/ld_sat_off.out"
-chk "option on: Subject line unchanged" bash -c "diff <(grep -m1 '^Subject:' '$OUT/ld_sat_on.cap.body') <(grep -m1 '^Subject:' '$OUT/ld_sat_off.cap.body') >/dev/null"
-# the written reports (HTML, CSV) do not change either
-LDR1="$OUT/ld_r1"; LDR0="$OUT/ld_r0"; mkdir -p "$LDR1" "$LDR0"
-FAKE_NOW="$LD_SAT" MOCK_NOW="$LD_FRI" em ld_rep1 sendmail 0 fleet -P prod -r us-east-1 -F html,csv,json -o "$LDR1" "${A2[@]}" --alert-on always "${LD_WEEKLY[@]}" --email-latest-due yes
-FAKE_NOW="$LD_SAT" MOCK_NOW="$LD_FRI" em ld_rep0 sendmail 0 fleet -P prod -r us-east-1 -F html,csv,json -o "$LDR0" "${A2[@]}" --alert-on always "${LD_WEEKLY[@]}" --email-latest-due no
-chk "option on: HTML, CSV and JSON report files are byte-identical to option off" bash -c 'for f in "$0"/*; do cmp -s "$f" "$1/${f##*/}" || exit 1; done; [[ $(ls "$0" | wc -l) == $(ls "$1" | wc -l) ]]' "$LDR1" "$LDR0"
-chk "option on: the e-mail attachments are still sent when asked (HTML + CSV)" bash -c "grep -c '^Content-Disposition: attachment' '$OUT/ld_rep1.cap.body' | grep -qx 2"
-# a server created on the slot day is too new: left out, the others stay (instance created at midnight 12 Dec; the mock has no Saturday point yet at 04:00)
-ld ld_new "$LD_SAT" "$LD_SAT4" today_new "${LD_WEEKLY[@]}" --email-latest-due yes
-has ld_new txt '^Weekly backup not found yet \(DUE\): 6 servers$'; hasnt ld_new txt 'today-pg'; hasnt ld_new html 'today-pg'
-rowt ld_new today-pg '.latest_weekly.st == "DUE" and .status == "NOT YET DUE"'
-# monthly: first Sunday 6 Dec, 18:00 IST; the mock has no point for that Sunday yet. Weekly is off, so only the monthly section shows
-ld ld_mon_on "$LD_SUN" "$LD_SUN_PREV" "" "${LD_MONTHLY[@]}" --email-latest-due yes
-has ld_mon_on txt '^Monthly backup not found yet \(DUE\): 6 servers$'
-has ld_mon_on txt '^prod-core \(111111111111\) +reports-pg +us-east-1 +postgres +Sun 06 Dec$'
-hasnt ld_mon_on txt 'Weekly backup not found'; has ld_mon_on html 'Monthly backup not found yet \(DUE\): 6 servers</td>'; hasnt ld_mon_on html 'Weekly backup not found'
-has ld_mon_on txt '^No NON-COMPLIANT servers\.$'
-ld ld_mon_off "$LD_SUN" "$LD_SUN_PREV" "" "${LD_MONTHLY[@]}" --email-latest-due no
-hasnt ld_mon_off txt 'not found yet'; hasnt ld_mon_off html 'not found yet'
-ld ld_mon_new "$LD_SUN" "$LD_SUN3" today_new "${LD_MONTHLY[@]}" --email-latest-due yes
-has ld_mon_new txt '^Monthly backup not found yet \(DUE\): 6 servers$'; hasnt ld_mon_new txt 'today-pg'
-# weekly and monthly checks both on: both sections (Sunday 6 Dec 12:30 UTC; the Saturday 5 Dec point exists, the Sunday 6 Dec point does not)
-ld ld_both "$LD_SUN" "$LD_SUN_PREV" "" --daily 0 --daily-max-age 100000 --tolerance-days 1 --email-latest-due yes
-has ld_both txt '^Monthly backup not found yet \(DUE\): 6 servers$'; hasnt ld_both txt 'Weekly backup not found'
-# every backup is there: no DUE server, so no section at all (the weekly point of Sat 12 Dec exists at 12:30 UTC)
-ld ld_none "$LD_SAT" "$LD_SAT" "" "${LD_WEEKLY[@]}" --email-latest-due yes
-hasnt ld_none txt 'not found yet'; hasnt ld_none html 'not found yet'; has ld_none txt '^NON-COMPLIANT servers \(1\):$'
-# --merge builds the same e-mail from saved data
-LDM="$OUT/ld_merge"; mkdir -p "$LDM"
-FAKE_NOW="$LD_SAT" MOCK_NOW="$LD_FRI" t ld_save 0 fleet -P prod -r us-east-1 -F json -o '' --save-data "$LDM/prod.json" "${LD_WEEKLY[@]}"
-LD_SCOPE=()   # --merge works offline: no -P / -r
-ld ld_merge "$LD_SAT" "$LD_FRI" "" --merge "$LDM/prod.json" "${LD_WEEKLY[@]}" --email-latest-due yes
-has ld_merge txt '^Weekly backup not found yet \(DUE\): 6 servers$'; has ld_merge html 'Weekly backup not found yet \(DUE\): 6 servers</td>'
-ld ld_merge_off "$LD_SAT" "$LD_FRI" "" --merge "$LDM/prod.json" "${LD_WEEKLY[@]}"
-hasnt ld_merge_off txt 'not found yet'; LD_SCOPE=(-P prod -r us-east-1)
-# mail / mailx send the text part only: it carries the section too
-FAKE_NOW="$LD_SAT" MOCK_NOW="$LD_FRI" em ld_mailx mailx 0 fleet -P prod -r us-east-1 -F json -o '' "${A2[@]}" --alert-on always "${LD_WEEKLY[@]}" --email-latest-due yes
-has ld_mailx.cap body '^Weekly backup not found yet \(DUE\): 6 servers$'
+rl rl_base
+rl rl_flag --email-latest-due yes
+rl rl_eq --email-latest-due=yes
+rl rl_conf --config "$OUT/rl_old.conf"
+rl rl_cron --config "$OUT/rl_old.conf" --email-latest-due yes     # an old Saturday cron line with an old conf
+for n in rl_base rl_flag rl_eq rl_conf rl_cron; do hasnt $n txt 'not found yet'; hasnt $n html 'not found yet'; hasnt $n html '>Expected<'; done
+for n in rl_flag rl_eq rl_conf rl_cron; do
+    chk "$n: e-mail is the same as a run without the old flag / key" bash -c "diff <(sed -E 's/rds_bcr(_alt)?_[0-9]+_[0-9]+/B/g' '$OUT/rl_base.cap.body') <(sed -E 's/rds_bcr(_alt)?_[0-9]+_[0-9]+/B/g' '$OUT/$n.cap.body') >/dev/null"
+    chk "$n: report files are the same as a run without the old flag / key" bash -c 'for f in "$0"/*; do cmp -s "$f" "$1/${f##*/}" || exit 1; done' "$RLD/rl_base" "$RLD/$n"
+done
+chk "rl_base: every server's latest weekly is DUE on that Saturday (the old DUE list would have had rows)" bash -c "jq -e '[.rows[].latest_weekly.st] | all(. == \"DUE\")' '$RLD/rl_base/'*.json >/dev/null"
 
 echo "== html-row-batch and the packed page data: faster HTML, same content"
 chk "shipped conf: html-row-batch=500" grep -qx 'html-row-batch=500' "$SHIPPED"

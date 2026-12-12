@@ -1120,8 +1120,6 @@ var REF_GROUPS = [
     accepts: "yes or no (also 1 / 0, y / n, true / false, on / off, any case).", flag: "<code>--attach-html YES|NO</code>" },
   { k: "attach-csv", def: "yes", kind: "ops", what: "Attach the per-server compliance CSV to the alert e-mail. Only sendmail can attach files; mail / mailx send the text body only.",
     accepts: "yes or no (also 1 / 0, y / n, true / false, on / off, any case).", flag: "<code>--attach-csv YES|NO</code>" },
-  { k: "email-latest-due", def: "no", kind: "ops", what: "yes = the alert e-mail also lists the servers whose latest weekly or monthly backup is <code>DUE</code>: this week's or this month's window is still open and no backup exists yet. Use it for a weekend run so the team sees what to rerun. Shown after the NON-COMPLIANT list, in the HTML and the text body. A check that is off (<code>weekly 0</code> / <code>monthly 0</code>), servers too new for the slot, replicas and exceptions are left out. Status, totals and the report files do not change.",
-    accepts: "yes or no (also 1 / 0, y / n, true / false, on / off, any case).", flag: "<code>--email-latest-due YES|NO</code>" },
   { k: "attach-prefix", def: "backup_compliance", kind: "ops", what: "Prefix of the short file names used only on the e-mail attachments, e.g. <code>backup_compliance_2026-11-26.html</code>. Files written to the output folder keep their full names.",
     accepts: "A non-empty name of letters, digits, dot, underscore or hyphen.", flag: "<code>--attach-prefix NAME</code>" }
  ]},

@@ -4,6 +4,9 @@ Plain-English features for each published release. The What's new page is built 
 
 ## Unreleased
 
+- Removed `email-latest-due` (added in 1.9.0). The alert e-mail no longer has the "Weekly backup not found yet (DUE)" and "Monthly backup not found yet (DUE)" sections; it is the same as with the option off. The key is gone from the shipped settings file and is no longer required, so the file has 45 settings again. An `email-latest-due=` line left in your own conf, and `--email-latest-due` on the command line (old cron lines), are accepted and ignored, whatever the value. Use the Monday 6:00 AM IST run with `--tolerance-days 2` and filter **Latest weekly** / **Latest monthly** for DUE or MISSED instead (README, EXAMPLES.md example 13)
+- shellcheck is clean again: the `html-row-batch` check is written as an if-statement (same validation)
+
 ## 1.9.0
 
 Released 11 Dec 2026 (IST).
