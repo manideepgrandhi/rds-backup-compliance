@@ -66,7 +66,7 @@ All 45 settings, with allowed values: [the settings file](REFERENCE.md#the-setti
 
 ## Monday check for missing weekly and monthly backups
 
-One cron job on Monday at 6:00 AM IST, with `--tolerance-days 2` and the HTML and CSV reports attached to the e-mail, is enough. On Monday the team filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED` (in the HTML report, the **Issue** dropdown has Latest weekly due / missed and Latest monthly due / missed for this) and takes the missing backups by **Tuesday 5:30 AM IST**. With `tolerance-days=2` those backups still count for Saturday's weekly and, in the first week of the month, for the first Sunday's monthly. Cron line and sample output: [EXAMPLES.md, example 13](EXAMPLES.md#13-monday-check-for-missing-weekly-and-monthly-backups).
+One cron job on Monday at 6:00 AM IST, with `--tolerance-days 2` and the HTML and CSV reports attached to the e-mail, is enough. On Monday the team filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED` (in the HTML report, the **Issue** dropdown option **Due** lists the servers whose latest weekly or monthly slot is DUE) and takes the missing backups by **Tuesday 5:30 AM IST**. With `tolerance-days=2` those backups still count for Saturday's weekly and, in the first week of the month, for the first Sunday's monthly. Cron line and sample output: [EXAMPLES.md, example 13](EXAMPLES.md#13-monday-check-for-missing-weekly-and-monthly-backups).
 
 Every alert e-mail (HTML body and plain-text fallback) starts with a **What to do** box of four fixed instruction lines, shown whatever the server statuses and with no server counts:
 

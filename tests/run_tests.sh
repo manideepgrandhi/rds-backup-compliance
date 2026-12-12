@@ -222,7 +222,8 @@ assert "ISSUES = ['nyd'" not in html and "nyd: 'Not yet due'" not in html
 PY
 }
 chk "html: NOT YET DUE is not repeated in the Issues summary" gsum_ok "$HTML" "$HERE"
-chk "html: Latest weekly / Latest monthly columns and Issue options" bash -c 'grep -q ">Latest weekly" "$0" && grep -q ">Latest monthly" "$0" && grep -q "Latest weekly missed" "$0" && grep -q "Latest monthly missed" "$0"' "$HTML"
+chk "html: Latest weekly / Latest monthly columns and the Issue option Due" bash -c 'grep -q ">Latest weekly" "$0" && grep -q ">Latest monthly" "$0" && grep -q "due: .Due." "$0"' "$HTML"
+chk "html: no Latest weekly / monthly missed or due Issue options" bash -c '! grep -qE "lwmiss|lmmiss|lwdue|lmdue" "$0"' "$HTML"
 chk "text: LATEST_WEEKLY and LATEST_MONTHLY columns" bash -c 'grep -q $'"'"'\tLATEST_WEEKLY\t'"'"' "$0" && grep -q $'"'"'\tLATEST_MONTHLY\t'"'"' "$0"' "$(ls "$OUT"/o/*.txt | head -1)"
 jqt filesjson '.regions | map(.region) == ["ca-central-1", "us-east-1", "us-west-2"]' "$JSON"
 # orphaned manual snapshots

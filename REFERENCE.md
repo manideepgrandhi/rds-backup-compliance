@@ -151,7 +151,7 @@ The HTML report has two tabs:
 
 - **Compliance tab:**
   - Cards: **NN% compliant (x of y)** first (not-yet-due resources are left out of the denominator and shown under it), then the totals. Cards follow the filters.
-  - Filters for account, region, type, engine, role, global cluster and status, a **Search** box (identifier, engine, region, account, AWS Backup vault or plan), and **Issue:** Points not counted (retention) / Retention mismatch / Excess backups / Holds more than retention / Latest weekly due / Latest weekly missed / Latest monthly due / Latest monthly missed. Use the Status filter for NOT YET DUE servers (the Building up dates in the row detail are unchanged).
+  - Filters for account, region, type, engine, role, global cluster and status, a **Search** box (identifier, engine, region, account, AWS Backup vault or plan), and **Issue:** Points not counted (retention) / Retention mismatch / Excess backups / Holds more than retention / Due (Latest weekly or Latest monthly is DUE). Use the Status filter for NOT YET DUE servers (the Building up dates in the row detail are unchanged).
   - The **Per region** table (with a % compliant column and an "All regions" total) sits right under the filters and follows them.
   - Yellow tags in the Gaps cell for retention mismatch, excess backups and holds more than retention; the detail row gives the full text and likely causes, and mismatched recovery points are yellow rows.
   - A Created column (date and age in days). **Latest weekly** and **Latest monthly** sit next to the Weekly and Monthly counts. Yearly shows only when `yearly` > 0.
