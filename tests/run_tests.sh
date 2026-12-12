@@ -222,7 +222,8 @@ assert "ISSUES = ['nyd'" not in html and "nyd: 'Not yet due'" not in html
 PY
 }
 chk "html: NOT YET DUE is not repeated in the Issues summary" gsum_ok "$HTML" "$HERE"
-chk "html: Latest weekly / Latest monthly columns and Issue options" bash -c 'grep -q ">Latest weekly" "$0" && grep -q ">Latest monthly" "$0" && grep -q "Latest weekly missed" "$0" && grep -q "Latest monthly missed" "$0"' "$HTML"
+chk "html: Latest weekly / Latest monthly columns and the Issue option Due" bash -c 'grep -q ">Latest weekly" "$0" && grep -q ">Latest monthly" "$0" && grep -q "due: .Due." "$0"' "$HTML"
+chk "html: no Latest weekly / monthly missed or due Issue options" bash -c '! grep -qE "lwmiss|lmmiss|lwdue|lmdue" "$0"' "$HTML"
 chk "text: LATEST_WEEKLY and LATEST_MONTHLY columns" bash -c 'grep -q $'"'"'\tLATEST_WEEKLY\t'"'"' "$0" && grep -q $'"'"'\tLATEST_MONTHLY\t'"'"' "$0"' "$(ls "$OUT"/o/*.txt | head -1)"
 jqt filesjson '.regions | map(.region) == ["ca-central-1", "us-east-1", "us-west-2"]' "$JSON"
 # orphaned manual snapshots
@@ -1269,6 +1270,12 @@ td_run comp -P nonprod -r ap-south-1 -i 'hr-*'
 td_part comp plain; td_part comp html
 chk "todo: shown on a COMPLIANT e-mail too (alert-on always)" bash -c "grep -q '^RDS backup compliance: COMPLIANT$' '$TD/comp.plain' && [[ \"\$(sed -n 1p '$TD/comp.plain')\" == 'What to do:' ]] && grep -q '>What to do</div>' '$TD/comp.html'"
 chk "todo: same 4 lines on a COMPLIANT e-mail" bash -c "diff <(sed -n 1,5p '$TD/mon.plain') <(sed -n 1,5p '$TD/comp.plain')"
+
+echo "== alert e-mail: Due count tile (latest weekly or latest monthly DUE, each server once)"
+chk "due tile: Monday text counts have 'Due: 1 (weekly 0, monthly 1)' right after Not yet due" bash -c "grep -A1 '^Not yet due: ' '$TD/mon.plain' | grep -qx 'Due: 1 (weekly 0, monthly 1)'"
+chk "due tile: Monday HTML body has the Due tile with 1 and 'weekly 0, monthly 1'" grep -qF '>Due</div><div style="font-size:18px;font-weight:700;">1</div><div style="font-size:11px;color:#667085;white-space:nowrap;">weekly 0, monthly 1</div>' "$TD/mon.html"
+chk "due tile: Monday Due count = servers with latest weekly or monthly DUE in the JSON output (1)" jq -e '[.rows[] | select(.latest_weekly.st == "DUE" or .latest_monthly.st == "DUE")] | length == 1' "$OUT/todo_mon.out"
+chk "due tile: a COMPLIANT e-mail shows the Due tile too" bash -c "grep -q '^Due: [0-9]' '$TD/comp.plain' && grep -q '>Due</div>' '$TD/comp.html'"
 
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"

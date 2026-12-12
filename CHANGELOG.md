@@ -4,6 +4,8 @@ Plain-English features for each published release. The What's new page is built 
 
 ## Unreleased
 
+- The alert e-mail has a "Due" count next to the other count tiles in the HTML body, and a matching `Due: N (weekly X, monthly Y)` line after "Not yet due" in the plain-text counts. It counts the servers whose latest weekly or latest monthly slot is DUE, once each; the breakdown counts weekly and monthly separately. Count only, no server list and no dates. `alert-on` and the `--alert-test` e-mail are unchanged, and there is no new conf setting
+- The HTML report's Issue filter has a new option, "Due", which shows the servers whose latest weekly or latest monthly slot is still open with no backup yet (DUE), the same servers you get by filtering `latest_weekly` / `latest_monthly` for DUE in the CSV. The Latest weekly and Latest monthly columns show which slot is DUE. The "Latest weekly missed" and "Latest monthly missed" options are removed; missed servers are covered by Status = NON-COMPLIANT and the Gaps column. Status, the CSV and the e-mail are unchanged, and there is no new conf setting
 - The alert e-mail (HTML body and plain-text fallback) now starts with a "What to do" box of four fixed instruction lines: take an on-demand AWS Backup by Tuesday 5:30 AM IST for DUE servers, fix the cause shown in Gaps for NON-COMPLIANT servers, fix the cause of a missed daily backup before tonight's backup window, and use on-demand AWS Backup because manual RDS snapshots don't count. The box is always shown, whatever the server statuses, has no server counts, and adds no conf setting. Report files, the subject and `alert-on` are unchanged
 
 ## 1.10.0
