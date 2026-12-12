@@ -1270,6 +1270,12 @@ td_part comp plain; td_part comp html
 chk "todo: shown on a COMPLIANT e-mail too (alert-on always)" bash -c "grep -q '^RDS backup compliance: COMPLIANT$' '$TD/comp.plain' && [[ \"\$(sed -n 1p '$TD/comp.plain')\" == 'What to do:' ]] && grep -q '>What to do</div>' '$TD/comp.html'"
 chk "todo: same 4 lines on a COMPLIANT e-mail" bash -c "diff <(sed -n 1,5p '$TD/mon.plain') <(sed -n 1,5p '$TD/comp.plain')"
 
+echo "== alert e-mail: Due count tile (latest weekly or latest monthly DUE, each server once)"
+chk "due tile: Monday text counts have 'Due: 1 (weekly 0, monthly 1)' right after Not yet due" bash -c "grep -A1 '^Not yet due: ' '$TD/mon.plain' | grep -qx 'Due: 1 (weekly 0, monthly 1)'"
+chk "due tile: Monday HTML body has the Due tile with 1 and 'weekly 0, monthly 1'" grep -qF '>Due</div><div style="font-size:18px;font-weight:700;">1</div><div style="font-size:11px;color:#667085;white-space:nowrap;">weekly 0, monthly 1</div>' "$TD/mon.html"
+chk "due tile: Monday Due count = servers with latest weekly or monthly DUE in the JSON output (1)" jq -e '[.rows[] | select(.latest_weekly.st == "DUE" or .latest_monthly.st == "DUE")] | length == 1' "$OUT/todo_mon.out"
+chk "due tile: a COMPLIANT e-mail shows the Due tile too" bash -c "grep -q '^Due: [0-9]' '$TD/comp.plain' && grep -q '>Due</div>' '$TD/comp.html'"
+
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"
 echo; echo "passed $PASS, failed $FAIL"; (( FAIL == 0 ))

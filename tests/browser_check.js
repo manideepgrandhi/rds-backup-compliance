@@ -52,6 +52,57 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
   ok(lwN === 0 || await g.evaluate(() => [...document.querySelectorAll('#main tr.res')].every(tr => /latest weekly missed/.test(tr.querySelector('td.gaps').textContent))),
     'Show Latest weekly missed: every visible row has the Issues note');
   await sel('f-show', '');
+  // Issue filter: Latest weekly due / Latest monthly due (next to the missed options)
+  const issueOpts = await g.evaluate(() => [...document.querySelectorAll('#f-show option')].map(o => [o.value, o.textContent, o.title]));
+  const io = issueOpts.map(o => o[0]).join(',');
+  ok(io === ',warn,retmis,excess,overret,lwdue,lwmiss,lmdue,lmmiss', 'Issue dropdown order: ... Latest weekly due, Latest weekly missed, Latest monthly due, Latest monthly missed (' + io + ')');
+  ok(issueOpts.some(o => o[0] === 'lwdue' && o[1] === 'Latest weekly due') && issueOpts.some(o => o[0] === 'lmdue' && o[1] === 'Latest monthly due'),
+    'Issue dropdown has Latest weekly due and Latest monthly due');
+  ok(issueOpts.some(o => o[0] === 'lwdue' && o[2] === 'Latest weekly slot still open with no AWS Backup point yet; take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts')
+    && issueOpts.some(o => o[0] === 'lmdue' && o[2] === 'Latest monthly slot still open with no AWS Backup point yet; take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts'),
+    'Latest weekly due / Latest monthly due options have the fixed hover tips');
+  const lwdN = DD.rows.filter(r => r.latest_weekly && r.latest_weekly.st === 'DUE').length;
+  await sel('f-show', 'lwdue');
+  ok((await st()).rows === lwdN, 'Show: Latest weekly due (' + (await st()).rows + ' = ' + lwdN + ')');
+  const lmdN = DD.rows.filter(r => r.latest_monthly && r.latest_monthly.st === 'DUE').length;
+  await sel('f-show', 'lmdue');
+  ok((await st()).rows === lmdN, 'Show: Latest monthly due (' + (await st()).rows + ' = ' + lmdN + ')');
+  await sel('f-show', 'lwmiss');
+  ok((await st()).rows === lwN, 'Show: Latest weekly missed still works (' + (await st()).rows + ' = ' + lwN + ')');
+  await sel('f-show', '');
+  // fixture with known DUE / MISSED rows, so the due filters are checked against rows that are really there
+  {
+    const tmp = path.join(os.tmpdir(), 'rbc_due_fixture.html');
+    const html = fs.readFileSync(file, 'utf8');
+    const m = html.match(/<script id="data" type="application\/json">([\s\S]*?)<\/script>/);
+    const data = JSON.parse(JSON.stringify(require('./page_data').pageData(html)));
+    const base = data.rows.filter(r => r.latest_weekly && r.latest_monthly);
+    ok(base.length >= 4, 'due fixture: at least 4 rows with latest weekly / monthly (' + base.length + ')');
+    if (base.length >= 4) {
+      data.rows = base.slice(0, 4).map((r, i) => Object.assign({}, r, {identifier: 'due-fx-' + i}));
+      data.rows[0].latest_weekly = Object.assign({}, data.rows[0].latest_weekly, {st: 'DUE'});
+      data.rows[0].latest_monthly = Object.assign({}, data.rows[0].latest_monthly, {st: 'OK'});
+      data.rows[1].latest_weekly = Object.assign({}, data.rows[1].latest_weekly, {st: 'MISSED'});
+      data.rows[1].latest_monthly = Object.assign({}, data.rows[1].latest_monthly, {st: 'DUE'});
+      data.rows[2].latest_weekly = Object.assign({}, data.rows[2].latest_weekly, {st: 'DUE'});
+      data.rows[2].latest_monthly = Object.assign({}, data.rows[2].latest_monthly, {st: 'MISSED'});
+      data.rows[3].latest_weekly = Object.assign({}, data.rows[3].latest_weekly, {st: 'OK'});
+      data.rows[3].latest_monthly = Object.assign({}, data.rows[3].latest_monthly, {st: 'OK'});
+      const json = JSON.stringify(data).replace(/</g, '\u003c');
+      fs.writeFileSync(tmp, html.slice(0, m.index) + '<script id="data" type="application/json">' + json + '</script>' + html.slice(m.index + m[0].length));
+      const g3 = await b.newPage();
+      g3.on('pageerror', e => errs.push('due fixture: ' + e.message));
+      await g3.setViewport({width: 1500, height: 1000});
+      await g3.goto('file://' + tmp, {waitUntil: 'load'});
+      const fxIds = async v => { await g3.select('#f-show', v); await sleep(50);
+        return (await g3.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].map(tr => (String((tr.children[3] || {}).innerText || '').match(/due-fx-\d/) || [''])[0]))).sort().join(','); };
+      ok(await fxIds('lwdue') === 'due-fx-0,due-fx-2', 'due fixture: Latest weekly due shows due-fx-0 and due-fx-2');
+      ok(await fxIds('lwmiss') === 'due-fx-1', 'due fixture: Latest weekly missed shows only due-fx-1');
+      ok(await fxIds('lmdue') === 'due-fx-1', 'due fixture: Latest monthly due shows only due-fx-1');
+      ok(await fxIds('lmmiss') === 'due-fx-2', 'due fixture: Latest monthly missed shows only due-fx-2');
+      await g3.close();
+    }
+  }
   await sel('f-status', 'NOT YET DUE'); s = await st();
   ok(s.rows === nydN && s.rows > 0 && s.due === nydN, 'status filter NOT YET DUE (' + s.rows + ')');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].every(tr => /NOT YET DUE/.test((tr.querySelector('td[class*="s-"]') || {}).textContent || ''))), 'status filter NOT YET DUE: every visible row has that status');

@@ -449,7 +449,7 @@ Turn it on for good in the conf (`check-mode=counts`), or for one run with `--ch
 
 ### 12. Latest weekly and Latest monthly columns
 
-Two columns sit next to the Weekly and Monthly counts (HTML, CSV and text): **Latest weekly** and **Latest monthly**. They use the same recovery points as those counts (COMPLETED or AVAILABLE, classed by retention) and check only the latest expected `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC. The cell is only `OK`, `MISSED`, `DUE`, `N/A` or `UNKNOWN` (no dates). A miss is an Issues note `latest weekly missed` or `latest monthly missed`, with no date; it does not change Status. Replicas show `N/A`, unreadable points show `UNKNOWN`, and a young server or an open tolerance window shows `DUE`. There are no new conf keys. The HTML Issue filter options are "Latest weekly missed" and "Latest monthly missed".
+Two columns sit next to the Weekly and Monthly counts (HTML, CSV and text): **Latest weekly** and **Latest monthly**. They use the same recovery points as those counts (COMPLETED or AVAILABLE, classed by retention) and check only the latest expected `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC. The cell is only `OK`, `MISSED`, `DUE`, `N/A` or `UNKNOWN` (no dates). A miss is an Issues note `latest weekly missed` or `latest monthly missed`, with no date; it does not change Status. Replicas show `N/A`, unreadable points show `UNKNOWN`, and a young server or an open tolerance window shows `DUE`. There are no new conf keys. The HTML Issue filter has "Latest weekly due", "Latest weekly missed", "Latest monthly due" and "Latest monthly missed", so the page can list the DUE servers the same way as the CSV.
 
 CSV headers are `latest_weekly` and `latest_monthly`. Cells are a status word only, so Excel does not convert them.
 
@@ -500,6 +500,8 @@ The sample below is real output of that command against the test mock, 3 account
 
 The e-mail starts with a **What to do** box: four fixed instruction lines, always shown whatever the server statuses (HTML body and text fallback), with no new setting.
 
+The counts include a **Due** count: servers whose Latest weekly or Latest monthly is `DUE`, counted once each, with a weekly / monthly breakdown (a server due for both is in both breakdown numbers). Here `orders-aurora-pg15` and `hr-aurora-pg` are weekly DUE and `fresh-pg` is monthly DUE, so Due is 3 (weekly 2, monthly 1). It is a count only, with no server list; use the Issue filter or the CSV to see which servers.
+
 E-mail text part:
 ```text
 Subject: [rds_backup_compliance] NON-COMPLIANT: 6 non-compliant of 14, 50% compliant
@@ -518,6 +520,7 @@ Resources: 14
 Compliant: 6
 Non-compliant: 6
 Not yet due: 2
+Due: 3 (weekly 2, monthly 1)
 Unknown: 0
 Compliance: 50% (6 of 12; not yet due not counted)
 
@@ -556,6 +559,8 @@ account_id,region,identifier,weekly_status,latest_weekly,monthly_status,latest_m
 ="333333333333",eu-west-1,erp-oracle-rr,N/A,N/A,N/A,N/A,COMPLIANT
 ```
 Filter `latest_weekly` or `latest_monthly` for `DUE` or `MISSED`: `orders-aurora-pg15` and `hr-aurora-pg` need this Saturday's weekly backup, and both missed the first Sunday monthly backup. `fresh-pg` shows `DUE` for Latest monthly only because it is still building up (NOT YET DUE).
+
+In the HTML report, the **Issue** dropdown does the same: **Latest weekly due** shows `orders-aurora-pg15` and `hr-aurora-pg` (2 of 13 shown), and **Latest monthly due** shows `fresh-pg` (1 of 13 shown). **Latest monthly missed** shows `orders-aurora-pg15` and `hr-aurora-pg`.
 
 To rerun a missing backup, start an on-demand AWS Backup job whose retention falls in the weekly or monthly class from the conf (`weekly-days=25-40`, `monthly-days=300-400`):
 ```bash

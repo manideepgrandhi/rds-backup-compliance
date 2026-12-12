@@ -58,11 +58,18 @@ def footer:
   "\($tool)"
   + (if $host != "" then " · \($host)" else "" end)
   + (if $when != "" then " · \($when)" else "" end);
+# Due tile: servers whose latest weekly or latest monthly slot is still open with no backup yet (DUE).
+# A server due for both is counted once; the breakdown counts weekly and monthly separately.
+def due_w: [.rows[]? | select((.latest_weekly.st // "") == "DUE")] | length;
+def due_m: [.rows[]? | select((.latest_monthly.st // "") == "DUE")] | length;
+def due_n: [.rows[]? | select((.latest_weekly.st // "") == "DUE" or (.latest_monthly.st // "") == "DUE")] | length;
+def due_break: "weekly \(due_w), monthly \(due_m)";
 def counts_text:
   "Resources: \(.totals.resources)\n"
   + "Compliant: \(.totals.compliant)\n"
   + "Non-compliant: \(.totals.non_compliant)\n"
   + "Not yet due: \(.totals.not_yet_due)\n"
+  + "Due: \(due_n) (\(due_break))\n"
   + "Unknown: \(.totals.unknown)\n"
   + "Compliance: \(.totals.compliance.pct // 0)% (\(.totals.compliance.compliant) of \(.totals.compliance.of); not yet due not counted)"
   + (if (.totals.exceptions.applied // 0) > 0 then ", incl. \(.totals.exceptions.applied) exception(s)" else "" end);
@@ -187,11 +194,12 @@ def html_body:
      + "<div style=\"margin-bottom:10px;\"><b>Accounts:</b> \(acct_list | @html)</div>\n"
      + "<table role=\"presentation\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;\">\n"
      + "<tr>\n"
-     + "<td style=\"padding:8px 14px 8px 0;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Resources</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.resources)</div></td>\n"
-     + "<td style=\"padding:8px 14px;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Compliant</div><div style=\"font-size:18px;font-weight:700;color:\(col_green);\">\(.totals.compliant)</div></td>\n"
-     + "<td style=\"padding:8px 14px;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Non-compliant</div><div style=\"font-size:18px;font-weight:700;color:\(col_red);\">\(.totals.non_compliant)</div></td>\n"
-     + "<td style=\"padding:8px 14px;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Not yet due</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.not_yet_due)</div></td>\n"
-     + "<td style=\"padding:8px 14px;\"><div style=\"font-size:11px;color:#667085;\">Unknown</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.unknown)</div></td>\n"
+     + "<td style=\"padding:8px 14px 8px 0;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Resources</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.resources)</div></td>\n"
+     + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Compliant</div><div style=\"font-size:18px;font-weight:700;color:\(col_green);\">\(.totals.compliant)</div></td>\n"
+     + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Non-compliant</div><div style=\"font-size:18px;font-weight:700;color:\(col_red);\">\(.totals.non_compliant)</div></td>\n"
+     + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Not yet due</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.not_yet_due)</div></td>\n"
+     + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Due</div><div style=\"font-size:18px;font-weight:700;\">\(due_n)</div><div style=\"font-size:11px;color:#667085;white-space:nowrap;\">\(due_break)</div></td>\n"
+     + "<td style=\"padding:8px 14px;vertical-align:top;\"><div style=\"font-size:11px;color:#667085;\">Unknown</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.unknown)</div></td>\n"
      + "</tr></table>\n"
      + "<div style=\"font-size:12px;color:#667085;margin-top:8px;\">Compliance is \(.totals.compliance.pct // 0)% (\(.totals.compliance.compliant) of \(.totals.compliance.of)). Servers that are not yet due are not counted in the percentage."
      + (if (.totals.exceptions.applied // 0) > 0 then " Includes \(.totals.exceptions.applied) exception(s)." else "" end)
