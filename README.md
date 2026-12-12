@@ -1,6 +1,6 @@
 # rds-backup-compliance
 
-`rds_backup_compliance_report.sh` (v1.9.0) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
+`rds_backup_compliance_report.sh` (v1.10.0) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
 
 **What it checks**
 - **Daily:** RDS automated backups (7 days kept, one on each of the last 7 days, newest one not older than 26 hours).
@@ -97,3 +97,4 @@ The two HTML pages are not hosted. GitHub shows their source, so download them a
 | Version | Date | What's new |
 |---|---|---|
 | v1.9.0 | 11 Dec 2026 | `email-latest-due`: the alert e-mail can list servers whose latest weekly / monthly backup is DUE, so the team knows what to rerun on a weekend. Faster, smaller HTML for many accounts: rows load as you scroll (`html-row-batch`), row details build when opened, the search waits for a typing pause, and the page data is packed |
+| v1.10.0 | 12 Dec 2026 | `email-latest-due` removed (an old conf line or `--email-latest-due` flag is ignored); recommended single Monday 6 AM IST full report with `--tolerance-days 2`, filter **Latest weekly** / **Latest monthly** for DUE or MISSED; shellcheck SC2015 fix |

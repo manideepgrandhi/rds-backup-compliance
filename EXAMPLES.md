@@ -44,9 +44,9 @@
 
 Sample outputs from the mock fleet are in `samples/`, and screenshots are in `docs/`.
 
-## Usage examples (v1.9.0)
+## Usage examples (v1.10.0)
 
-Ready-to-copy commands for everyday jobs, each with a short sample of real output. Every sample was produced by running v1.9.0 against the test mock in `tests/mock/aws`, so the numbers come from the mock fleet. Accounts are fake: `111111111111` (profile `prod`), `222222222222` (`nonprod`) and `333333333333` (`dev`). The script folder is `/home/dba/rds-backup-compliance` on a jump box named `jumpbox-01`. Timestamps are IST; report file names use UTC. Long outputs are cut where you see `...`.
+Ready-to-copy commands for everyday jobs, each with a short sample of real output. Every sample was produced by running v1.10.0 against the test mock in `tests/mock/aws`, so the numbers come from the mock fleet. Accounts are fake: `111111111111` (profile `prod`), `222222222222` (`nonprod`) and `333333333333` (`dev`). The script folder is `/home/dba/rds-backup-compliance` on a jump box named `jumpbox-01`. Timestamps are IST; report file names use UTC. Long outputs are cut where you see `...`.
 
 ### 1. First run after unzip: edit the conf, check it, run
 
@@ -519,7 +519,7 @@ nonprod-shared (222222222222)  hr-aurora-pg          ap-south-1  aurora-postgres
 nonprod-shared (222222222222)  payroll-sqlserver     ap-south-1  sqlserver-se       monthly 10/12 missing Jul 2026, Oct 2026                                                  
 
 
-rds_backup_compliance_report.sh v1.9.0 � jumpbox-01 � 2026-12-14 06:00:00 IST
+rds_backup_compliance_report.sh v1.10.0 · jumpbox-01 · 2026-12-14 06:00:00 IST
 ```
 Attachments: `backup_compliance_2026-12-14.html` and `backup_compliance_2026-12-14.csv`.
 

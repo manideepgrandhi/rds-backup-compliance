@@ -2,7 +2,7 @@
 
 This is the long version of the [README](README.md): every rule, setting, output and note in one place. Plain-English release notes are in [CHANGELOG.md](CHANGELOG.md) and on the [What's new](https://manideepgrandhi.github.io/rds-backup-compliance/) page. The technical version notes are at the end of this file.
 
-`rds_backup_compliance_report.sh` v1.9.0 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
+`rds_backup_compliance_report.sh` v1.10.0 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
 
 ## Contents
 
@@ -93,7 +93,7 @@ AWS Backup recovery points are classified by their retention, which is CreationD
 - **Gaps** name the window instead of dates: `weekly 3/4 in last 30d`, `daily 6/7 in last 7d`, `monthly 11/12 in last 12 months`. The CSV and JSON `missing` fields are empty in `counts` mode.
 - **Weekly window.** Days are UTC dates, today included; 30 days always holds at least four Saturdays, so a healthy Saturday job reads 4/4 on any day.
 - **Monthly caveat.** The retention of the monthly point limits what can be counted: with `monthly=12` and a 365-day retention, the point of 12 months ago expires a few days before a first-Sunday that moved later in the calendar is due, so a healthy server can read `11/12` for a few days a year (for example 3 Feb 2027). Schedule mode shows the same thing on those days. Keep monthly points a little longer than a year, or use `monthly=11`.
-- **Output.** The text rule line, the HTML header and the JSON `thresholds` say `counts` (JSON gets `check_mode`; in `schedule` mode the key is absent so the output stays identical to 1.7.2, except the tool version is now 1.9.0).
+- **Output.** The text rule line, the HTML header and the JSON `thresholds` say `counts` (JSON gets `check_mode`; in `schedule` mode the key is absent so the output stays identical to 1.7.2, except the tool version is now 1.10.0).
 
 ### Strict retention (v1.4.0)
 
@@ -466,6 +466,9 @@ tests/validate_cli.py            # checks that every field read exists in the bu
 
 Technical notes for each version, kept as they were in the README. The plain-English version of the same releases is in [CHANGELOG.md](CHANGELOG.md).
 
+- **1.10.0**
+  - Removed `email-latest-due` (setting and `--email-latest-due YES|NO`). The key is no longer required (45 settings). An `email-latest-due=` line left in a conf, or `--email-latest-due` on the command line, is accepted and ignored. The alert e-mail has no DUE sections.
+  - shellcheck SC2015 on the `html-row-batch` validation fixed (same validation).
 - **1.9.0**
   - New required setting `email-latest-due` (`no` / `yes`, option `--email-latest-due YES|NO`). With `yes`, the alert e-mail lists servers whose latest weekly / monthly backup is `DUE` in two sections after the NON-COMPLIANT list. Status, totals, the subject and the report files are unchanged. An existing conf must add `email-latest-due=no`.
   - Faster, smaller HTML page for many accounts: the Compliance table shows `html-row-batch` servers at a time (shipped `500`) and adds more on scroll; row details are built when opened; the page data is packed. New required setting `html-row-batch`: an existing conf must add `html-row-batch=500`.
