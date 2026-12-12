@@ -4,6 +4,8 @@ Plain-English features for each published release. The What's new page is built 
 
 ## Unreleased
 
+- The alert e-mail (HTML body and plain-text fallback) now starts with a "What to do" box of four fixed instruction lines: take an on-demand AWS Backup by Tuesday 5:30 AM IST for DUE servers, fix the cause shown in Gaps for NON-COMPLIANT servers, fix the cause of a missed daily backup before tonight's backup window, and use on-demand AWS Backup because manual RDS snapshots don't count. The box is always shown, whatever the server statuses, has no server counts, and adds no conf setting. Report files, the subject and `alert-on` are unchanged
+
 ## 1.10.0
 
 Released 12 Dec 2026 (IST).

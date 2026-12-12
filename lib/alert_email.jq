@@ -1,4 +1,5 @@
 # Alert e-mail body (text or HTML). Input is the `render json` document.
+# The "What to do" box at the top is always shown (see td_lines).
 # Args: $mode (text|html), $host, $tool (e.g. "rds_backup_compliance_report.sh v1.7.2"),
 #       $when (timestamp for the footer).
 # Named constants below are typography only (same colours as the HTML report); every
@@ -23,6 +24,22 @@ def as_fail($kind):
     {account: lab, server: (.identifier // ""), region: (.region // ""),
      engine: (.engine // ""), missing: (.gaps // "")}
   end;
+# ---- "What to do" box (always shown, no counts, no new setting) ----
+# Four fixed instruction lines, the same on every run whatever the server statuses.
+def td_lines:
+  "DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.",
+  "NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.",
+  "Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.",
+  "Manual RDS snapshots don't count; use on-demand AWS Backup only.";
+def text_todo:
+  ("What to do:", (td_lines | "  " + .), "");
+def html_todo:
+  "<tr><td style=\"padding:16px 20px 0;\">\n"
+  + "<div style=\"background:#f8fafc;border:1px solid #d0d5dd;border-left:4px solid #1f5fa8;border-radius:4px;padding:10px 14px;font-size:13px;line-height:1.5;\">\n"
+  + "<div style=\"font-weight:700;margin-bottom:4px;\">What to do</div>\n"
+  + "<ul style=\"margin:0;padding-left:18px;\">\n"
+  + ([td_lines] | map("<li style=\"margin:0 0 3px;\">\(. | @html)</li>") | join("\n"))
+  + "\n</ul>\n</div>\n</td></tr>\n";
 def acct_list:
   ([.accounts[]? | if (.name // "") != "" then "\(.name) (\(.account))" else .account end] | join(", "));
 def status_word:
@@ -109,7 +126,8 @@ def html_exc:
   end;
 def text_body:
   status_word as $st
-  | ("RDS backup compliance: \($st)",
+  | (text_todo,
+     "RDS backup compliance: \($st)",
      "\(.totals.non_compliant) non-compliant of \(.totals.resources) servers, \(.totals.compliance.pct // 0)% compliant",
      "",
      "Accounts: \(acct_list)",
@@ -159,6 +177,7 @@ def html_body:
      + "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background:#f2f4f7;padding:0;\">\n"
      + "<tr><td align=\"center\">\n"
      + "<table role=\"presentation\" width=\"680\" cellspacing=\"0\" cellpadding=\"0\" style=\"width:680px;max-width:680px;background:#ffffff;border:1px solid #d0d5dd;\">\n"
+     + html_todo
      + "<tr><td style=\"padding:16px 20px;background:\($bg);color:#ffffff;\">\n"
      + "<div style=\"font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.9;\">RDS backup compliance</div>\n"
      + "<div style=\"font-size:20px;font-weight:700;margin-top:4px;\">\($st | @html)</div>\n"

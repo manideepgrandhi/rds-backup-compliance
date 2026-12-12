@@ -265,6 +265,12 @@ From: rds-reports@example.com
 To: dba-team@example.com,oncall@example.com
 Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 25% compliant
 
+What to do:
+  DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
+
 RDS backup compliance: NON-COMPLIANT
 3 non-compliant of 6 servers, 25% compliant
 
@@ -492,9 +498,17 @@ The sample below is real output of that command against the test mock, 3 account
 ./rds_backup_compliance_report.sh -P prod,nonprod,dev --tolerance-days 2 --alert-on always
 ```
 
+The e-mail starts with a **What to do** box: four fixed instruction lines, always shown whatever the server statuses (HTML body and text fallback), with no new setting.
+
 E-mail text part:
 ```text
 Subject: [rds_backup_compliance] NON-COMPLIANT: 6 non-compliant of 14, 50% compliant
+
+What to do:
+  DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
 
 RDS backup compliance: NON-COMPLIANT
 6 non-compliant of 14 servers, 50% compliant
@@ -857,6 +871,12 @@ Sample e-mail (fake accounts; plain-text fallback). The HTML body shows the same
 
 ```text
 Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 25% compliant
+
+What to do:
+  DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
 
 RDS backup compliance: NON-COMPLIANT
 3 non-compliant of 6 servers, 25% compliant

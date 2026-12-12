@@ -33,6 +33,8 @@ def check_mixed(msg_path: Path, reports_dir: Path | None, expect_status: str, ex
     if types != ["text/plain", "text/html"]:
         raise SystemExit(f"expected text then html, got {types}")
     text, html = part_text(bodies[0]), part_text(bodies[1])
+    if text.startswith("What to do:\n"):   # the "What to do" box is always at the top
+        text = text.split("\n\n", 1)[1] if "\n\n" in text else text
     if not text.startswith(f"RDS backup compliance: {expect_status}"):
         raise SystemExit(f"text start: {text.splitlines()[:1]}")
     if "RDS backup compliance report from" in text:

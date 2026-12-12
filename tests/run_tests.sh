@@ -1237,6 +1237,39 @@ if command -v node >/dev/null 2>&1 && [[ -x "${CHROME:-/usr/bin/google-chrome}" 
     if [[ $rc -eq 0 ]]; then ok "browser: row batches, lazy detail, search pause, Export CSV == $(basename "$HBC") $res"; else bad "browser: row batches $res"; fi
 else echo "  skip row-batch browser checks (node + puppeteer-core on NODE_PATH + Chrome not found)"; fi
 
+
+echo "== What to do box at the top of the alert e-mail"
+TD="$OUT/todo"; mkdir -p "$TD"
+# td_run NAME [options]: Monday 14 Dec 2026 06:00 IST run with the clock frozen, e-mail captured by the fake sendmail
+td_run() { local name="$1"; shift; local fn; fn="$(/bin/date -u -d '2026-12-14 00:30:00' +%s)"
+  PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$TD/$name" FAKE_NOW="$fn" MOCK_NOW="$fn" \
+    t "todo_$name" 0 fleet -A -P prod,nonprod,dev -F json --alert-email dba@example.com --alert-from rds-reports@example.com --alert-on always --tolerance-days 2 "$@" >/dev/null; }
+# td_part NAME text|html: one body part of the captured e-mail
+td_part() { python3 -c '
+import email, sys
+from email import policy
+m = email.message_from_file(open(sys.argv[1]), policy=policy.default)
+print([p.get_content() for p in m.walk() if p.get_content_type() == "text/" + sys.argv[2]][0])' "$TD/$1.body" "$2" >"$TD/$1.$2"; }
+TODO_LINES=("DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report."
+  "NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled."
+  "Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually."
+  "Manual RDS snapshots don't count; use on-demand AWS Backup only.")
+td_run mon
+td_part mon plain; td_part mon html
+chk "todo: text part starts with 'What to do:'" bash -c "[[ \"\$(sed -n 1p '$TD/mon.plain')\" == 'What to do:' ]]"
+n=2; for l in "${TODO_LINES[@]}"; do
+  chk "todo: text line $((n-1)): $l" bash -c "[[ \"\$(sed -n ${n}p '$TD/mon.plain')\" == \"  \$1\" ]]" _ "$l"; n=$((n+1)); done
+chk "todo: text status line follows the box" bash -c "sed -n 6p '$TD/mon.plain' | grep -q '^$' && sed -n 7p '$TD/mon.plain' | grep -q '^RDS backup compliance: '"
+chk "todo: HTML part has the box" grep -q '>What to do</div>' "$TD/mon.html"
+chk "todo: HTML box is above the status banner" bash -c "python3 -c \"import sys; h=open(sys.argv[1]).read(); sys.exit(0 if h.index('What to do') < h.index('RDS backup compliance</div>') else 1)\" '$TD/mon.html'"
+for l in "${TODO_LINES[@]}"; do
+  chk "todo: HTML line: $l" bash -c "python3 -c \"import sys, html; h=open(sys.argv[1]).read(); sys.exit(0 if html.escape(sys.argv[2], quote=True).replace('&#x27;', '&apos;') in h else 1)\" '$TD/mon.html' \"\$1\"" _ "$l"; done
+chk "todo: no server counts in the box" bash -c "! sed -n 1,5p '$TD/mon.plain' | grep -qE '[0-9]+ servers?'"
+td_run comp -P nonprod -r ap-south-1 -i 'hr-*'
+td_part comp plain; td_part comp html
+chk "todo: shown on a COMPLIANT e-mail too (alert-on always)" bash -c "grep -q '^RDS backup compliance: COMPLIANT$' '$TD/comp.plain' && [[ \"\$(sed -n 1p '$TD/comp.plain')\" == 'What to do:' ]] && grep -q '>What to do</div>' '$TD/comp.html'"
+chk "todo: same 4 lines on a COMPLIANT e-mail" bash -c "diff <(sed -n 1,5p '$TD/mon.plain') <(sed -n 1,5p '$TD/comp.plain')"
+
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"
 echo; echo "passed $PASS, failed $FAIL"; (( FAIL == 0 ))
