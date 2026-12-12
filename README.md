@@ -59,22 +59,14 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | `html-row-batch` | `500` | HTML page: servers shown at a time; more appear as you scroll (counts and Export CSV cover all). See [the reference](REFERENCE.md#html-page-size-and-speed-html-row-batch-v190) |
 | `alert-email` | empty | Who gets an e-mail summary. Empty = no e-mail |
 | `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail) |
-| `email-latest-due` | `no` | `yes` = the alert e-mail also lists servers whose latest weekly / monthly backup is DUE (see [below](#weekend-alerts-email-latest-due)) |
 | `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
 | `keep-reports` | `30` | Delete this tool's reports older than N days. 0 = keep all |
 
-All 46 settings, with allowed values: [the settings file](REFERENCE.md#the-settings-file-v171) in the reference, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
+All 45 settings, with allowed values: [the settings file](REFERENCE.md#the-settings-file-v171) in the reference, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
 
-## Weekend alerts: `email-latest-due`
+## Monday check for missing weekly and monthly backups
 
-Run the check on the evening of the backup day, and this week's weekly backup (or this month's monthly one) may not exist yet, so a server shows `DUE` in **Latest weekly** / **Latest monthly**. The alert e-mail normally lists only NON-COMPLIANT servers, so the team cannot see what to rerun. With `email-latest-due=yes` (or `--email-latest-due yes`) the e-mail body, HTML and text, also gets **Weekly backup not found yet (DUE)** and **Monthly backup not found yet (DUE)** sections after the NON-COMPLIANT list: account, server, region, engine and the expected day.
-
-* A section shows only when it has rows, and only for a check that is on (`--monthly 0` hides the monthly one, `--weekly 0` the weekly one).
-* Servers that are too new for the slot, replicas, `UNKNOWN` servers and servers with an exception are left out.
-* Status, totals, `alert-on`, the subject and the report files do not change. Use `--alert-on always`, because a server that is only `DUE` is not NON-COMPLIANT. Works with `--merge`.
-* Default `no`: the e-mail is exactly as before.
-
-Cron lines (Saturday weekly, first-Sunday monthly, Monday full report), sample e-mails and the rerun command: [EXAMPLES.md, example 13](EXAMPLES.md#13-weekend-alerts-for-missing-weekly-and-monthly-backups).
+One cron job on Monday at 6:00 AM IST, with `--tolerance-days 2` and the HTML and CSV reports attached to the e-mail, is enough. On Monday the team filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED` and takes the missing backups before **Tuesday 5:29 AM IST** (Monday 23:59 UTC). With `tolerance-days=2` those backups still count for Saturday's weekly and, in the first week of the month, for the first Sunday's monthly. Cron line and sample output: [EXAMPLES.md, example 13](EXAMPLES.md#13-monday-check-for-missing-weekly-and-monthly-backups).
 
 ## Exit codes
 

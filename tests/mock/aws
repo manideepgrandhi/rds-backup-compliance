@@ -101,7 +101,7 @@ FLEET = {
 }
 if os.environ.get("MOCK_EXTRA") == "shop_rerun":
     FLEET["111111111111"].append(("us-east-1", "shop-aurora-mysql", "cluster", "aurora-mysql", "8.0.mysql_aurora.3.08.0", 800, 7, 7, 5, [1, 2, 3], "all", 0, None, None, [], {"rerun_h": 49}))
-if os.environ.get("MOCK_EXTRA") == "today_new":   # email-latest-due: an instance created today (midnight UTC of MOCK_NOW), too new for today's weekly / monthly slot
+if os.environ.get("MOCK_EXTRA") == "today_new":   # a server created today (midnight UTC of MOCK_NOW), too new for today's weekly / monthly slot
     FLEET["111111111111"].append(("us-east-1", "today-pg", "instance", "postgres", "16.4", 0, 7, 30, 3, "all", "all", 0, None, None, []))
 rows = [] if SCEN == "empty" else [r for r in FLEET[acct] if r[0] == region]
 
