@@ -482,7 +482,7 @@ shop-aurora-mysql	7/7	4/4	MISSED	12/12	OK	COMPLIANT	latest weekly missed
 
 ### 13. Monday check for missing weekly and monthly backups
 
-One cron job on Monday at 6:00 AM IST replaces the weekend runs. With `--tolerance-days 2`, a backup taken on Monday still counts for Saturday's weekly backup and, in the first week of a month, for the first Sunday's monthly backup. The e-mail carries the HTML and CSV reports as attachments (the conf defaults `attach-html=yes` and `attach-csv=yes`). On Monday the team opens the attached CSV (or the HTML), filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED`, and takes the missing backups before **Tuesday 5:29 AM IST** (Monday 23:59 UTC).
+One cron job on Monday at 6:00 AM IST replaces the weekend runs. With `--tolerance-days 2`, a backup taken on Monday still counts for Saturday's weekly backup and, in the first week of a month, for the first Sunday's monthly backup. The e-mail carries the HTML and CSV reports as attachments (the conf defaults `attach-html=yes` and `attach-csv=yes`). On Monday the team opens the attached CSV (or the HTML), filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED`, and takes the missing backups by **Tuesday 5:30 AM IST**.
 
 `DUE` means the latest slot's window is still open and no backup is there yet. `MISSED` means the window has closed without a backup. A latest miss is only an Issues note; it does not change Status by itself. See example 12.
 
