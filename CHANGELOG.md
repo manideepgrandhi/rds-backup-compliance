@@ -4,6 +4,8 @@ Plain-English features for each published release. The What's new page is built 
 
 ## Unreleased
 
+- The compliance CSV is now short by default, 15 columns: account_id, account_name, region, identifier, engine, status, daily_status, weekly_status, monthly_status (yearly_status too when yearly is on), latest_weekly, latest_monthly, last automated backup (in the second time zone), retention_days, gaps and warnings. With an exceptions file the exception columns are added at the end. The e-mail attachment is the same short CSV. New option `--full-csv` writes every column (about 54) as before. The HTML report's Download CSV picker still offers every column. There is no new conf setting
+- Every shell script now starts with an `# Author: Manideep Grandhi` comment line
 - The first line of the alert e-mail's "What to do" box (HTML body and plain-text fallback) now reads: "Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter." The other three lines are unchanged
 - The "Exception servers (N)" section of the HTML alert e-mail is now a light purple box with a purple left edge, so it stands apart from the rest of the e-mail. Each line shows the account and server in bold purple; "expiring soon" and "no longer needed" flags are amber badges, and an expired exception is a solid red badge. The plain-text e-mail's exception list is unchanged, and there is no new conf setting
 

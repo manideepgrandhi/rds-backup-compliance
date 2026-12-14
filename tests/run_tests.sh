@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Manideep Grandhi
 # shellcheck disable=SC2015,SC2016,SC2012,SC2034  # cond && ok || bad is safe (ok returns 0); jq programs are single-quoted
 # Tests for rds_backup_compliance_report.sh against the mock AWS CLI (tests/mock/aws). The mock must be the `aws`
 # on PATH, credentials are fake, the endpoint is a dead local port, output goes to a temp dir.
@@ -127,7 +128,7 @@ chk "dry-run calls nothing" test "$(ncalls)" == "$n0"; has dry out 'DRY-RUN: aws
 
 echo "== files (-A, csv/html/json/txt, save-data)"
 mkdir -p "$OUT/o"
-t files 0 fleet -P prod -A -F csv,html,json,text -o "$OUT/o" --save-data
+t files 0 fleet -P prod -A -F csv,html,json,text -o "$OUT/o" --save-data --full-csv
 for e in csv html json txt; do chk "file .$e with account in the name" compgen -G "$OUT/o/rds_backup_compliance_111111111111_*.$e" >/dev/null; done
 chk "backups csv" compgen -G "$OUT/o/rds_backup_compliance_111111111111_*_backups.csv" >/dev/null
 SD="$(ls "$OUT"/o/rds_backup_111111111111_*.json 2>/dev/null | head -1)"
@@ -148,6 +149,16 @@ done
 HDR+=',"status","not_yet_due","gaps","warnings","weekly_retention","monthly_retention","backup_plans"'
 HDR+=',"retention_mismatch_count","retention_mismatch","excess_daily","excess_weekly","excess_monthly","excess","over_retention_count","over_retention","counted_in_compliance_pct","pitr_enabled","pitr_since_utc","account_name"'
 chk "csv header" grep -qxF "$HDR" "$CSV"
+# v1.12.0: the default CSV is the short one (15 columns); --full-csv (above) writes every column; the HTML picker keeps every column
+SHORT_HDR='"account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status","latest_weekly","latest_monthly","last_automated_ist","retention_days","gaps","warnings"'
+t csvshort 0 fleet -P prod -r us-east-1 -F csv
+chk "default csv: the 15 short columns in order" bash -c "head -1 '$OUT/csvshort.out' | tr -d '\r' | grep -qxF '$SHORT_HDR'"
+chk "default csv: 6 rows + header" test "$(wc -l <"$OUT/csvshort.out")" -eq 7
+t csvshort_y 0 fleet -P prod -r us-east-1 --yearly 1 -F csv; has csvshort_y out '"monthly_status","yearly_status","latest_weekly"'
+t csvshort_tz 0 fleet -P prod -r us-east-1 --tz UTC -F csv; has csvshort_tz out '"last_automated_utc","retention_days"'
+chk "html page data still has all 54 CSV columns (Download CSV picker)" bash -c "test \$(python3 '$HERE/page_data.py' '$HTML' | jq '.csvh | length') -eq 54"
+chk "--full-csv in --help" bash -c "'$SCRIPT' --config '$BASECONF' --help 2>&1 | grep -q -- '--full-csv'"
+chk "every shell script has the author line after the shebang" bash -c "for f in '$SCRIPT' '$HERE/run_tests.sh'; do test \"\$(sed -n 2p \"\$f\")\" = '# Author: Manideep Grandhi' || exit 1; done"
 # v1.4.0 strict retention / excess / over-retention / compliance %
 rowt fleet orders-aurora-pg15 '.weekly.have == .weekly.need and .weekly.have >= 4 and .retention_mismatch == "weekly point has 35d, expected 30d (x\(.weekly.have))" and .retention_mismatch_count == .weekly.have and .status == "COMPLIANT"'
 rowt fleet orders-aurora-pg15 '[.recovery_points[] | select(.ret == 365 and .counted)] | length > 0 and all(.retention_mismatch == null and (.reason | test("retention 365d as expected$")))'
@@ -286,7 +297,7 @@ t wk6 0 fleet -P prod -r us-east-1 -i orders-* --weekly 6 -F json; rowt wk6 orde
 t wd40 0 fleet -P prod -r us-east-1 -i orders-* --weekly-days 40-60 -F json; rowt wd40 orders-aurora-pg15 '.weekly.have == 0 and (.warnings | test("35d"))'
 t mmax 0 fleet -P prod -r us-east-1 -i orders-* --monthly-max-days 300 -F json; rowt mmax orders-aurora-pg15 '.monthly.have == 0 and (.warnings | test("365d"))'
 t mdays 0 fleet -P prod -r us-east-1 -i orders-* --monthly-days 360-370 -F json; rowt mdays orders-aurora-pg15 '.monthly.have == 12 and .status == "COMPLIANT"'
-t yearly1 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F csv; has yearly1 out '"monthly_full_on","latest_monthly","yearly_status","yearly_found","yearly_expected","yearly_target","yearly_missing","yearly_full_on","status"'
+t yearly1 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F csv --full-csv; has yearly1 out '"monthly_full_on","latest_monthly","yearly_status","yearly_found","yearly_expected","yearly_target","yearly_missing","yearly_full_on","status"'
 t yearly1j 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F json; rowt yearly1j orders-aurora-pg15 '.yearly.have == 2 and .yearly.st == "OK" and .warnings == ""'
 t yearly1t 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1; has yearly1t out 'MONTHLY	LATEST_MONTHLY	YEARLY	STATUS'
 t yearly1h 0 fleet -P prod -r us-east-1 -i orders-* --yearly 1 -F html -o "$OUT/y1"; chk "html: Yearly shown at yearly=1" bash -c "grep -q 'Yearly: last 1<' \"$OUT\"/y1/*.html"
@@ -317,7 +328,7 @@ mkconf "$OUT/ret.conf" 'WEEKLY_RETENTION_DAYS=35' 'monthly_retention_days=365' '
 t retconf 0 fleet -P prod --config "$OUT/ret.conf"; rowt retconf orders-aurora-pg15 '.retention_mismatch == ""'
 t badret 1 fleet -P prod --weekly-retention-days x
 mkconf "$OUT/bad.conf" 'bogus=1'; t badconf 1 fleet --config "$OUT/bad.conf"
-t tz 0 fleet -P prod -r us-east-1 --tz UTC -F csv; has tz out 'last_automated_utc"'
+t tz 0 fleet -P prod -r us-east-1 --tz UTC -F csv --full-csv; has tz out 'last_automated_utc"'
 chk "jq: +05:30 timestamps parse to UTC" test "$(jq -n --slurpfile x /dev/null 'include "collect" {search: "'"$HERE"'/../lib"}; 1' 2>/dev/null; jq -rn '"2026-10-01T08:30:00.123000+05:30" | capture("^(?<d>[0-9-]+T[0-9:]+)") | .d + "Z" | fromdateiso8601 - 19800 | todate')" == "2026-10-01T03:00:00Z"
 
 echo "== parallel regions"
@@ -479,7 +490,7 @@ rowt exconf shop-dr-mysql '.status == "COMPLIANT" and .daily.st == "N/A"'
 rowt exconf erp-oracle-rr '.status == "COMPLIANT" and .daily.st == "N/A"'
 # account names: alias for prod, denied for nonprod, empty for dev
 AN="$OUT/an"; mkdir -p "$AN/a" "$AN/c" "$AN/d"
-t an_alias 0 fleet -P prod -P nonprod -r us-east-1,ap-south-1 -F csv,json,text -o "$AN/a"
+t an_alias 0 fleet -P prod -P nonprod -r us-east-1,ap-south-1 -F csv,json,text -o "$AN/a" --full-csv
 chk "alias: prod gets its alias, nonprod (AccessDenied) falls back silently" jq -e '[.accounts[] | {account, name}] | sort_by(.account) == [{account: "111111111111", name: "prod-core"}, {account: "222222222222", name: ""}]' "$AN"/a/*.json
 hasnt an_alias err 'AccessDenied|list-account-aliases'
 chk "alias: account_name is the last CSV column and filled" python3 -c 'import csv,sys,glob; fs=[f for f in glob.glob(sys.argv[1]+"/*.csv") if "_backups" not in f and "_orphaned" not in f and "_manual" not in f]; r=list(csv.reader(open(fs[0],encoding="utf-8-sig"))); h=r[0]; i=h.index("account_name"); assert i==len(h)-1; assert ("111111111111","prod-core") in {(x[0],x[i]) for x in r[1:]}, {(x[0],x[i]) for x in r[1:]}' "$AN/a"
@@ -526,7 +537,7 @@ rowt exconf erp-oracle-rr '.daily.st == "N/A"'
 jqt fleet '([.rows[] | .identifier] | index("orders-aurora-pg15")) as $p | ([.rows[] | .identifier] | index("orders-dr-pg15")) as $s | $p != null and $s == ($p + 1)' "$OUT/fleet.out"
 jqt fleet '[.rows[] | select(.account_id == "111111111111") | {id: .identifier, g: .global_cluster, role: .global_role, region}] | . as $r | ([range(0; length-1)] | all( . as $i | ($r[$i].g == "orders-global" and $r[$i].role == "primary" and $r[$i+1].g == "orders-global" and $r[$i+1].role == "secondary") or ($r[$i].g != "orders-global") or ($r[$i].role != "primary") ))' "$OUT/fleet.out"
 # CSV / HTML use the same rows sort: primary then secondary for orders-global
-t gsort 0 fleet -P prod -r us-east-1,us-west-2 -F csv,html -o "$OUT/gsort"
+t gsort 0 fleet -P prod -r us-east-1,us-west-2 -F csv,html -o "$OUT/gsort" --full-csv
 chk "csv: orders primary then secondary consecutive" python3 -c 'import csv,glob,sys; fs=[f for f in glob.glob(sys.argv[1]+"/*.csv") if "_backups" not in f and "_orphaned" not in f and "_manual" not in f]; r=list(csv.DictReader(open(fs[0],encoding="utf-8-sig"))); ids=[x["identifier"] for x in r]; i=ids.index("orders-aurora-pg15"); assert ids[i+1]=="orders-dr-pg15", ids; assert r[i]["global_role"]=="primary" and r[i+1]["global_role"]=="secondary"' "$OUT/gsort"
 chk "html: orders primary row before secondary" python3 -c 'import glob,sys; h=open(glob.glob(sys.argv[1]+"/*.html")[0],encoding="utf-8").read(); assert h.find("orders-aurora-pg15") < h.find("orders-dr-pg15") and "orders-aurora-pg15" in h and "orders-dr-pg15" in h' "$OUT/gsort"
 chk "version is 1.11.0" grep -qF 'SCRIPT_VERSION="1.11.0"' "$SCRIPT"
@@ -560,8 +571,10 @@ has exc_on err 'ok\.conf:7 \(111111111111 gone-db\) matched no server'
 has exc_on err 'shop-dr-mysql expired on 2026-10-02'
 has exc_on err 'Exceptions \(backup\): 3 applied \(counted as COMPLIANT\), 2 expiring soon or no longer needed, 1 expired, 1 unmatched'
 has exc_on err 'non-compliant: 2$'
-t exc_files 0 fleet -P prod -A -F csv,html,txt --exceptions "$EX/ok.conf" -o "$EX/on"
+t exc_files 0 fleet -P prod -A -F csv,html,txt --exceptions "$EX/ok.conf" -o "$EX/on" --full-csv
 EC="$(ls "$EX"/on/rds_backup_compliance_*[0-9].csv)"
+t exc_short 0 fleet -P prod -A -F csv --exceptions "$EX/ok.conf"
+chk "exc csv (default short): ends with the 5 exception columns" bash -c "head -1 '$OUT/exc_short.out' | grep -q ',\"warnings\",\"exception\",\"exception_reason\",\"exception_expires\",\"exception_flag\",\"actual_status\"\$'"
 chk "exc csv: 5 new columns at the end" bash -c "head -1 '$EC' | grep -q ',\"account_name\",\"exception\",\"exception_reason\",\"exception_expires\",\"exception_flag\",\"actual_status\"\$'"
 chk "exc csv: status COMPLIANT (EXCEPTION) on 3 rows" test "$(grep -c '"COMPLIANT (EXCEPTION)"' "$EC")" -eq 3
 chk "exc csv: expired row + formula guard" grep -q '"expired","'"'"'=DR rebuild","2026-10-02","exception expired","NON-COMPLIANT"$' "$EC"
@@ -768,10 +781,10 @@ if git -C "$HERE/.." rev-parse -q --verify 'v1.7.0^{commit}' >/dev/null 2>&1; th
     # date shim: "now" frozen at FAKE_NOW for date calls without -d, so both versions evaluate the same instant
     printf '#!/usr/bin/env bash\nfor a in "$@"; do case "$a" in -d|-d*|--date*) exec /bin/date "$@" ;; esac; done\nexec /bin/date -d "@$FAKE_NOW" "$@"\n' >"$FD/date"; chmod +x "$FD/date"
     FN="$(( $(date -u +%s) / 3600 * 3600 + 1234 ))"
-    same() { local name="$1" scen="$2" fmt="$3"; shift 3; local o="$OUT/id_$name"
+    same() { local name="$1" scen="$2" fmt="$3"; shift 3; local o="$OUT/id_$name" fc=(); [[ "$fmt" == csv ]] && fc=(--full-csv)   # v1.12.0: the default CSV is short
         cd "$OUT/idcwd" || return   # --manual-older-than without -o writes into the current folder
         PATH="$FD:$PATH" FAKE_NOW="$FN" MOCK_NOW="$FN" MOCK_SCENARIO="$scen" "$V170/rds_backup_compliance_report.sh" "$@" -F "$fmt" >"$o.old" 2>/dev/null
-        PATH="$FD:$PATH" FAKE_NOW="$FN" MOCK_NOW="$FN" MOCK_SCENARIO="$scen" "$SCRIPT" --config "$BASECONF" "$@" -F "$fmt" >"$o.new" 2>/dev/null
+        PATH="$FD:$PATH" FAKE_NOW="$FN" MOCK_NOW="$FN" MOCK_SCENARIO="$scen" "$SCRIPT" --config "$BASECONF" "${fc[@]}" "$@" -F "$fmt" >"$o.new" 2>/dev/null
         if [[ "$fmt" == json ]]; then
             chk "same as v1.7.0: $name" python3 "$HERE/legacy_norm.py" "$o.old" "$o.new" json
         else
@@ -1068,7 +1081,7 @@ chk "shipped conf: check-mode=schedule is the default" grep -qx 'check-mode=sche
 # schedule mode is untouched: byte-identical output to the v1.7.2 release (same settings, frozen clock, default fleet)
 if git -C "$HERE/.." rev-parse -q --verify 'v1.7.2^{commit}' >/dev/null 2>&1; then
     V172="$OUT/v172"; mkdir -p "$V172"; git -C "$HERE/.." archive v1.7.2 | tar -x -C "$V172"; grep -vE '^(check-mode|attach-html|attach-csv|email-latest-due|html-row-batch|attach-prefix)=' "$BASECONF" >"$OUT/base_172.conf"
-    same172() { local name="$1" fmt="$2"; shift 2; local o="$OUT/cm172_$name" extra=(); [[ "$name" == *_explicit ]] && extra=(--check-mode schedule)
+    same172() { local name="$1" fmt="$2"; shift 2; local o="$OUT/cm172_$name" extra=(); [[ "$name" == *_explicit ]] && extra=(--check-mode schedule); [[ "$fmt" == csv ]] && extra+=(--full-csv)
         cd "$CMW" || return
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$V172/rds_backup_compliance_report.sh" --config "$OUT/base_172.conf" "$@" -F "$fmt" >"$o.old" 2>/dev/null
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$SCRIPT" --config "$BASECONF" "${extra[@]}" "$@" -F "$fmt" >"$o.new" 2>/dev/null
@@ -1120,7 +1133,7 @@ has cm_txt out '	NON-COMPLIANT	weekly 3/4 in last 30d	'; hasnt cm_txt out 'missi
 ct cm_html 0 -P prod -r us-east-1 -F html --check-mode counts
 has cm_html out 'id=\\?"h-weekly\\?">Weekly: at least 4 points in the last 30 days, retention 30d'; has cm_html out 'id=\\?"h-monthly\\?">Monthly: at least 12 points in the last 12 months'
 has cm_html out 'id=\\?"h-daily\\?">Daily: at least 7 of the last 7 days'; hasnt cm_html out 'Weekly: every Saturday'
-ct cm_csv 0 -P prod -r us-east-1 -F csv --check-mode counts
+ct cm_csv 0 -P prod -r us-east-1 -F csv --check-mode counts --full-csv
 chk "counts csv: weekly found / expected / target numbers, empty missing column" csvq "$OUT/cm_csv.out" 'any(r["identifier"]=="billing-aurora-mysql" and r["weekly_status"]=="FAIL" and r["weekly_found"]=="3" and r["weekly_expected"]=="4" and r["weekly_target"]=="4" and r["weekly_missing"]=="" for r in rows)'
 chk "counts csv: the rerun server is COMPLIANT with weekly 4/4" csvq "$OUT/cm_csv.out" 'any(r["identifier"]=="shop-aurora-mysql" and r["status"]=="COMPLIANT" and r["weekly_found"]=="4" and r["latest_weekly"]=="MISSED" for r in rows)'
 # em() replaces PATH, so the frozen date shim must be listed inside it

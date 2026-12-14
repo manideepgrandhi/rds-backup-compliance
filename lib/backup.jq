@@ -398,7 +398,7 @@ def exc_cols: if exc_on then ["exception","exception_reason","exception_expires"
 # yon: the yearly check is on. ycols(cols): cols only when it is.
 def yon: $cfg.yearly > 0;
 def ycols($a): if yon then $a else [] end;
-# compliance CSV (script --format csv and the HTML "Export CSV" use these, so both are identical). Numbers per period,
+# compliance CSV, full column set (script --format csv --full-csv and the HTML "Export CSV" use these, so both are identical). Numbers per period,
 # dates as "2026-10-24 Sat" so Excel never turns a cell into a date.
 # PER: the schedules that get CSV columns.
 def PER: ["daily","weekly","monthly"] + ycols(["yearly"]);
@@ -422,6 +422,14 @@ def crow: . as $r | [.account_id, .region, .identifier, .type, .engine, .engine_
               .retention_mismatch_count, .retention_mismatch, .excess_counts.daily, .excess_counts.weekly, .excess_counts.monthly, .excess,
               .over_retention_count, .over_retention, (if .status == "NOT YET DUE" then "no" else "yes" end),
               (if .pitr.on then "yes" else "no" end), .pitr.since, (.account_name // "")] + [exc_cols[] as $c | $r[$c] // ""];
+# Short compliance CSV (the script default; --full-csv writes the full chead / crow set above). cshort picks these columns by
+# header name, so the order below is the file order and the full definitions stay available to the HTML page.
+def SHORT_CSV: ["account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status"]
+    + ycols(["yearly_status"]) + ["latest_weekly","latest_monthly","last_automated_" + ($cfg.tz_label | ascii_downcase),"retention_days","gaps","warnings"] + exc_cols;
+# cshort(full): the short CSV columns of a full chead or crow array.
+def cshort($full): chead as $h | [ SHORT_CSV[] as $n | $full[$h | index($n)] ];
+# full_csv: --full-csv was given (1; the argument is optional, so other callers need not pass it).
+def full_csv: ($ARGS.named.full_csv // 0) == 1;
 # cstr: values -> strings (null -> "").
 def cstr: map(if . == null then "" else tostring end);
 # csvcell: one CSV value as a string. All-digit values with a leading zero (e.g. AWS
@@ -589,7 +597,7 @@ def pack:
      orphan_totals: ($OT + {summary: osumtxt($OT)}),
      orphaned_snapshots: [ $O[] | . + {created_utc: (.created_epoch | utc), created_local: (.created_epoch | loc)} ]}
   elif $mode == "csv" then
-    (chead | csvrow), ($R[] | crow | csvrow)
+    (if full_csv then chead else cshort(chead) end | csvrow), ($R[] | crow | if full_csv then . else cshort(.) end | csvrow)
   elif $mode == "bcsv" then   # same columns and order as the HTML Backups tab "Export CSV"
     (["account_id","region","identifier","type","kind","snapshot_or_recovery_point","created_utc","created_" + ($cfg.tz_label | ascii_downcase),
       "age_days","status","size_gb","rule","retention_days","expires_utc","vault","source_status","backup_type","schedule"] | csvrow),

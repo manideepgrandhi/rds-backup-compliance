@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Author: Manideep Grandhi
 #
 # rds_backup_compliance_report.sh - backup compliance of Aurora clusters and standalone RDS instances, per account
 # and region. READ-ONLY: rds describe-*, backup list-*, sts get-caller-identity, iam list-account-aliases, ec2 describe-regions.
@@ -81,7 +82,7 @@ NC_ONLY=""; HTML_ROW_BATCH=""; FAIL_ON_NC=""; SAVE_DATA=""; LOG_FILE=""; AWS_TIM
 ALERT_FROM=""; ALERT_ON=""; MAIL_TIMEOUT=""; ATTACH_HTML=""; ATTACH_CSV=""; ATTACH_PREFIX=""
 CONFIG_FILE=""; CONFIG_AUTO=0; CHECK_CONFIG=0; ALERT_TEST=0
 BG_PIDS=(); SCAN_PAR=0; HAVE_WAIT_N=0
-KEEP_WORKDIR=0; DRY_RUN=0; VERBOSE=0; SAVE_DATA_FILE=""; MERGE=0
+KEEP_WORKDIR=0; FULL_CSV=0; DRY_RUN=0; VERBOSE=0; SAVE_DATA_FILE=""; MERGE=0
 WORK=""; NOW=0; STAMP=""; AWS_CALLS=0; AWS_FAILS=0
 EXC_FILE=""; EXC_JSON="null"; EXC_PATH=""; EXC_ARGS=()   # compliance exceptions (v1.6.0)
 declare -a WRITTEN=() DATA_FILES=()
@@ -159,6 +160,7 @@ Compliance:
 Report:
   -F, --format LIST         text,csv,json,html. Several formats need an output dir                    [$(IFS=$j; echo "${FORMATS[*]}")]
                             csv writes the compliance CSV and, with -o, also <name>_backups.csv and <name>_orphaned_snapshots.csv
+      --full-csv            The compliance CSV (and the e-mail attachment) keeps every column (about 54); the default is a short CSV of 15 columns
   -o, --output-dir DIR      Write <prefix>_<account>_YYYYmmdd_HHMMSS.<ext> into DIR; -o '' = print to the screen.
                             With --merge, -o FILE.html names the file                                  [$OUTPUT_DIR]
       --tz ZONE             Second time zone shown next to UTC                                          [$DISPLAY_TZ]
@@ -396,7 +398,7 @@ parse_args() {
             --check-config) CHECK_CONFIG=1 ;;
             --alert-test) ALERT_TEST=1 ;;
             --non-compliant-only) set_opt non-compliant-only yes ;; --fail-on-noncompliant) set_opt fail-on-noncompliant yes ;;
-            --keep-workdir) KEEP_WORKDIR=1 ;; --dry-run) DRY_RUN=1 ;; -v|--verbose) VERBOSE=1 ;;
+            --full-csv) FULL_CSV=1 ;; --keep-workdir) KEEP_WORKDIR=1 ;; --dry-run) DRY_RUN=1 ;; -v|--verbose) VERBOSE=1 ;;
             --save-data) set_opt save-data yes; if [[ $# -ge 2 && "$2" != -* ]]; then SAVE_DATA_FILE="$2"; shift; fi ;;
             --merge) MERGE=1; while [[ $# -ge 2 && "$2" != -* ]]; do MERGE_ARGS+=("$2"); shift; done ;;
             --check-mode|--daily|--daily-max-age|--weekly|--monthly|--yearly|--weekly-days|--monthly-max-days|--monthly-days|--daily-retention-days|--weekly-retention-days|--monthly-retention-days|--retention-tolerance-days|--weekly-weekday|--monthly-rule|--tolerance-days|--parallel|--weekly-window-days|--prefix|--tz|--aws-timeout|--max-attempts|--manual-older-than|--snapshot-price-per-gb|--replica-exempt-engines|--exceptions|--keep-reports|--html-row-batch|--alert-email|--alert-from|--alert-on|--attach-html|--attach-csv|--attach-prefix|--mail-timeout)
@@ -1026,7 +1028,7 @@ output_block() {   # Output (N files): then one complete absolute path per line
 # txt, html). Compliance is computed here, at render time, so saved data is evaluated again with today's rules.
 render() {   # render <mode> <data> -> stdout
     jqv -r --arg mode "$1" --argjson now "$NOW" --argjson cfg "$CFG" --arg tool "$SCRIPT_VERSION" \
-        --argjson acct_names "$(account_names_json)" --rawfile page "$LIBDIR/backup_page.js" --argjson row_batch "$HTML_ROW_BATCH" "${EXC_ARGS[@]}" -f "$LIBDIR/backup.jq" "$2"
+        --argjson acct_names "$(account_names_json)" --rawfile page "$LIBDIR/backup_page.js" --argjson row_batch "$HTML_ROW_BATCH" --argjson full_csv "$FULL_CSV" "${EXC_ARGS[@]}" -f "$LIBDIR/backup.jq" "$2"
 }
 # exc_ready: write the validated exceptions to $WORK/exceptions.json and set EXC_ARGS for render (no-op when off).
 exc_ready() {   # write the validated entries next to the work files once; jq reads them as $ARGS.named.exc

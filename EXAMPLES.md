@@ -620,6 +620,29 @@ A value outside 1-999999999 stops the run with exit code 1:
 
 Tip: the browser's own find (Ctrl+F) only finds servers already in the table; use the page's Search box, which looks at every server.
 
+### 15. A short CSV by default, every column with `--full-csv` (v1.12.0)
+
+The compliance CSV has 15 columns, so it opens in Excel without scrolling. It is also what the e-mail attaches.
+
+```bash
+./rds_backup_compliance_report.sh -P prod -r us-east-1 -F csv -o ./out
+```
+
+```text
+"account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status","latest_weekly","latest_monthly","last_automated_ist","retention_days","gaps","warnings"
+"111111111111","prod-core","us-east-1","billing-aurora-mysql","aurora-mysql","NON-COMPLIANT","OK","FAIL","OK","OK","OK","2026-11-26 12:30 IST","7","weekly 3/4 missing Sat 14 Nov",""
+"111111111111","prod-core","us-east-1","fresh-pg","postgres","NOT YET DUE","DUE","DUE","DUE","DUE","DUE","2026-11-26 14:30 IST","7","",""
+"111111111111","prod-core","us-east-1","legacy-mysql","mysql","NON-COMPLIANT","FAIL","OK","OK","OK","OK","2026-11-23 15:30 IST","7","daily: last automated 74h ago; daily 5/7 missing Tue 24 Nov, Wed 25 Nov",""
+```
+
+Every column (about 54: the found / expected / target numbers per schedule, retention, excess, PITR and so on) is still available:
+
+```bash
+./rds_backup_compliance_report.sh -P prod -r us-east-1 -F csv -o ./out --full-csv
+```
+
+With an exceptions file, the five exception columns (`exception`, `exception_reason`, `exception_expires`, `exception_flag`, `actual_status`) come last in both files. The HTML report's Download CSV picker always lists every column, whichever file the script wrote.
+
 ## v1.3.0
 
 ```bash
