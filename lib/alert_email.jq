@@ -27,7 +27,7 @@ def as_fail($kind):
 # ---- "What to do" box (always shown, no counts, no new setting) ----
 # Four fixed instruction lines, the same on every run whatever the server statuses.
 def td_lines:
-  "DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.",
+  "Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter.",
   "NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.",
   "Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.",
   "Manual RDS snapshots don't count; use on-demand AWS Backup only.";
@@ -113,23 +113,34 @@ def text_exc:
        (exc_unmatched[] | "  " + .),
        "")
   end;
+# HTML exception line: account label and server in bold purple, the flag as a badge, the rest in normal dark text.
+# Amber badge for "expiring soon" / "no longer needed"; solid red badge for an expired exception.
+def exc_badge($bg; $fg; $bd; $t):
+  "<span style=\"display:inline-block;padding:0 6px;border-radius:3px;font-size:11px;font-weight:700;white-space:nowrap;background:\($bg);color:\($fg);border:1px solid \($bd);\">\($t | @html)</span>";
+def html_exc_flag:
+  if .exception == "expired" then ", " + exc_badge("#b3261e"; "#ffffff"; "#b3261e"; "EXPIRED (evaluated normally)")
+  elif (.exception_flag // "") != "" then " " + exc_badge("#fff3c4"; "#7a5200"; "#f0d58c"; "[\(.exception_flag)]")
+  else "" end;
+def html_exc_line:
+  "<b style=\"color:#5b2d91;\">\("\(lab) \(.identifier)" | @html)</b> until \(.exception_expires), actual \(.actual_status | @html)\(html_exc_flag): \(.exception_reason | @html)";
 def html_exc:
   if exc_on | not then "" else
     exc_items as $xs
     | exc_unmatched as $u
-    | "<tr><td style=\"padding:8px 20px 16px;font-size:14px;line-height:1.5;\">\n"
-    + "<div style=\"font-weight:700;margin-bottom:4px;\">Exception servers (\($xs | length))</div>\n"
+    | "<tr><td style=\"padding:8px 20px 16px;\">\n"
+    + "<div style=\"background:#f5f0ff;border:1px solid #d9c8f5;border-left:4px solid #6b3fa0;border-radius:4px;padding:10px 14px;font-size:14px;line-height:1.5;color:#1d2939;\">\n"
+    + "<div style=\"font-weight:700;margin-bottom:4px;color:#5b2d91;\">Exception servers (\($xs | length))</div>\n"
     + "<div style=\"font-size:12px;color:#667085;margin-bottom:8px;\">\(exc_counts_line | @html)</div>\n"
     + (if ($xs | length) == 0 and ($u | length) == 0 then
          "<div>No exception servers in this report.</div>\n"
        else
-         ($xs | map("<div style=\"margin:0 0 4px;\">\(exc_line | @html)</div>") | join("\n"))
+         ($xs | map("<div style=\"margin:0 0 4px;\">\(html_exc_line)</div>") | join("\n"))
          + (if ($u | length) > 0 then
              "\n" + ($u | map("<div style=\"font-size:12px;color:#667085;margin:4px 0 0;\">\(. | @html)</div>") | join("\n"))
            else "" end)
          + "\n"
        end)
-    + "</td></tr>\n"
+    + "</div>\n</td></tr>\n"
   end;
 def text_body:
   status_word as $st

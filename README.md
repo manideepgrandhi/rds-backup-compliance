@@ -72,7 +72,7 @@ Every alert e-mail (HTML body and plain-text fallback) starts with a **What to d
 
 ```text
 What to do:
-  DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report.
+  Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter.
   NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
   Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
   Manual RDS snapshots don't count; use on-demand AWS Backup only.

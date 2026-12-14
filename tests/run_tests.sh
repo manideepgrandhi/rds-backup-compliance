@@ -1251,7 +1251,7 @@ import email, sys
 from email import policy
 m = email.message_from_file(open(sys.argv[1]), policy=policy.default)
 print([p.get_content() for p in m.walk() if p.get_content_type() == "text/" + sys.argv[2]][0])' "$TD/$1.body" "$2" >"$TD/$1.$2"; }
-TODO_LINES=("DUE: take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts in next Monday's report."
+TODO_LINES=("Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter."
   "NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled."
   "Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually."
   "Manual RDS snapshots don't count; use on-demand AWS Backup only.")
