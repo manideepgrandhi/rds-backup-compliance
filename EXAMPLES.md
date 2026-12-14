@@ -622,17 +622,17 @@ Tip: the browser's own find (Ctrl+F) only finds servers already in the table; us
 
 ### 15. A short CSV by default, every column with `--full-csv` (v1.12.0)
 
-The compliance CSV has 21 columns, so it opens in Excel without scrolling. It is also what the e-mail attaches.
+The compliance CSV has 25 columns, so it opens in Excel without scrolling. It is also what the e-mail attaches.
 
 ```bash
 ./rds_backup_compliance_report.sh -P prod -r us-east-1 -F csv -o ./out
 ```
 
 ```text
-"account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status","daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected","latest_weekly","latest_monthly","last_automated_ist","retention_days","gaps","warnings"
-"111111111111","prod-core","us-east-1","billing-aurora-mysql","aurora-mysql","NON-COMPLIANT","OK","FAIL","OK","7","7","3","4","12","12","OK","OK","2026-11-26 12:30 IST","7","weekly 3/4 missing Sat 14 Nov",""
-"111111111111","prod-core","us-east-1","fresh-pg","postgres","NOT YET DUE","DUE","DUE","DUE","5","5","0","0","0","0","DUE","DUE","2026-11-26 14:30 IST","7","",""
-"111111111111","prod-core","us-east-1","legacy-mysql","mysql","NON-COMPLIANT","FAIL","OK","OK","5","7","4","4","12","12","OK","OK","2026-11-23 15:30 IST","7","daily: last automated 74h ago; daily 5/7 missing Tue 24 Nov, Wed 25 Nov",""
+"account_id","account_name","region","identifier","engine","type","global_role","status","not_yet_due","daily_status","weekly_status","monthly_status","daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected","latest_weekly","latest_monthly","last_automated_ist","retention_days","backup_plans","gaps","warnings"
+"111111111111","prod-core","us-east-1","billing-aurora-mysql","aurora-mysql","cluster","primary","NON-COMPLIANT","","OK","FAIL","OK","7","7","3","4","12","12","OK","OK","2026-11-26 12:30 IST","7","prod-rds-plan / monthly-first-sun, prod-rds-plan / weekly-sat","weekly 3/4 missing Sat 14 Nov",""
+"111111111111","prod-core","us-east-1","fresh-pg","postgres","instance","primary","NOT YET DUE","daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027","DUE","DUE","DUE","5","5","0","0","0","0","DUE","DUE","2026-11-26 14:30 IST","7","prod-rds-plan / weekly-sat","",""
+"111111111111","prod-core","us-east-1","legacy-mysql","mysql","instance","primary","NON-COMPLIANT","","FAIL","OK","OK","5","7","4","4","12","12","OK","OK","2026-11-23 15:30 IST","7","prod-rds-plan / monthly-first-sun, prod-rds-plan / weekly-sat","daily: last automated 74h ago; daily 5/7 missing Tue 24 Nov, Wed 25 Nov",""
 ```
 
 Every column (about 54: the found / expected / target numbers per schedule, retention, excess, PITR and so on) is still available:

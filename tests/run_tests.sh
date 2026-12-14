@@ -150,9 +150,9 @@ HDR+=',"status","not_yet_due","gaps","warnings","weekly_retention","monthly_rete
 HDR+=',"retention_mismatch_count","retention_mismatch","excess_daily","excess_weekly","excess_monthly","excess","over_retention_count","over_retention","counted_in_compliance_pct","pitr_enabled","pitr_since_utc","account_name"'
 chk "csv header" grep -qxF "$HDR" "$CSV"
 # v1.12.0: the default CSV is the short one (15 columns); --full-csv (above) writes every column; the HTML picker keeps every column
-SHORT_HDR='"account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status","daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected","latest_weekly","latest_monthly","last_automated_ist","retention_days","gaps","warnings"'
+SHORT_HDR='"account_id","account_name","region","identifier","engine","type","global_role","status","not_yet_due","daily_status","weekly_status","monthly_status","daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected","latest_weekly","latest_monthly","last_automated_ist","retention_days","backup_plans","gaps","warnings"'
 t csvshort 0 fleet -P prod -r us-east-1 -F csv
-chk "default csv: the 21 short columns in order" bash -c "head -1 '$OUT/csvshort.out' | tr -d '\r' | grep -qxF '$SHORT_HDR'"
+chk "default csv: the 25 short columns in order" bash -c "head -1 '$OUT/csvshort.out' | tr -d '\r' | grep -qxF '$SHORT_HDR'"
 chk "default csv: 6 rows + header" test "$(wc -l <"$OUT/csvshort.out")" -eq 7
 t csvshort_y 0 fleet -P prod -r us-east-1 --yearly 1 -F csv; has csvshort_y out '"monthly_expected","yearly_status","yearly_found","yearly_expected","latest_weekly"'
 t csvshort_tz 0 fleet -P prod -r us-east-1 --tz UTC -F csv; has csvshort_tz out '"last_automated_utc","retention_days"'

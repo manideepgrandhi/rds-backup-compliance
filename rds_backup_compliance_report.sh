@@ -161,7 +161,7 @@ Compliance:
 Report:
   -F, --format LIST         text,csv,json,html. Several formats need an output dir                    [$(IFS=$j; echo "${FORMATS[*]}")]
                             csv writes the compliance CSV and, with -o, also <name>_backups.csv and <name>_orphaned_snapshots.csv
-      --full-csv            The compliance CSV (and the e-mail attachment) keeps every column (about 54); the default is a short CSV of 15 columns
+      --full-csv            The compliance CSV (and the e-mail attachment) keeps every column (about 54); the default is a short CSV of 25 columns
   -o, --output-dir DIR      Write <prefix>_<account>_YYYYmmdd_HHMMSS.<ext> into DIR; -o '' = print to the screen.
                             With --merge, -o FILE.html names the file                                  [$OUTPUT_DIR]
       --tz ZONE             Second time zone shown next to UTC                                          [$DISPLAY_TZ]

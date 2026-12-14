@@ -424,9 +424,9 @@ def crow: . as $r | [.account_id, .region, .identifier, .type, .engine, .engine_
               (if .pitr.on then "yes" else "no" end), .pitr.since, (.account_name // "")] + [exc_cols[] as $c | $r[$c] // ""];
 # Short compliance CSV (the script default; --full-csv writes the full chead / crow set above). cshort picks these columns by
 # header name, so the order below is the file order and the full definitions stay available to the HTML page.
-def SHORT_CSV: ["account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status",
+def SHORT_CSV: ["account_id","account_name","region","identifier","engine","type","global_role","status","not_yet_due","daily_status","weekly_status","monthly_status",
       "daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected"]
-    + ycols(["yearly_status","yearly_found","yearly_expected"]) + ["latest_weekly","latest_monthly","last_automated_" + ($cfg.tz_label | ascii_downcase),"retention_days","gaps","warnings"] + exc_cols;
+    + ycols(["yearly_status","yearly_found","yearly_expected"]) + ["latest_weekly","latest_monthly","last_automated_" + ($cfg.tz_label | ascii_downcase),"retention_days","backup_plans","gaps","warnings"] + exc_cols;
 # cshort(full): the short CSV columns of a full chead or crow array.
 def cshort($full): chead as $h | [ SHORT_CSV[] as $n | $full[$h | index($n)] ];
 # full_csv: --full-csv was given (1; the argument is optional, so other callers need not pass it).
