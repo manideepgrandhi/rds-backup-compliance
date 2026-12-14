@@ -49,7 +49,7 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | Setting | Shipped | Meaning |
 |---|---|---|
 | `profile` | empty | AWS CLI profile(s), one per account. Empty = the current login |
-| `all-regions` / `region` | `yes` / empty | Scan every enabled region, or only `region` |
+| `all-regions` / `region` | `no` / empty | Scan every enabled region (`yes` or `-A`), or only `region` / the profile's default region |
 | `check-mode` | `schedule` | `schedule` = a backup on each scheduled day. `counts` = enough backups in a window, any weekday |
 | `daily` / `daily-max-age` | `7` / `26` | Daily backups expected, and the newest one's maximum age in hours |
 | `weekly-weekday` / `weekly-retention-days` | `sat` / `30` | Weekly backup day, and how long it is kept |
@@ -62,7 +62,7 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
 | `keep-reports` | `30` | Delete this tool's reports older than N days. 0 = keep all |
 
-**CSV size (v1.12.0):** the compliance CSV (and the e-mail attachment) now has 15 columns: account_id, account_name, region, identifier, engine, status, daily / weekly / monthly status (and yearly when it is on), latest_weekly, latest_monthly, last automated backup, retention_days, gaps and warnings. With an exceptions file, the exception columns are added at the end. Run with `--full-csv` to get every column (about 54); there is no conf setting for it. The HTML report's Download CSV picker still offers every column.
+**CSV size (v1.12.0):** the compliance CSV (and the e-mail attachment) now has 21 columns: account_id, account_name, region, identifier, engine, status, daily / weekly / monthly status, then daily_found, daily_expected, weekly_found, weekly_expected, monthly_found, monthly_expected (plain numbers), then yearly_status, yearly_found and yearly_expected when yearly is on, then latest_weekly, latest_monthly, last automated backup, retention_days, gaps and warnings. With an exceptions file, the exception columns are added at the end. Run with `--full-csv` to get every column (about 54); there is no conf setting for it. The HTML report's Download CSV picker still offers every column.
 
 All 45 settings, with allowed values: [the settings file](REFERENCE.md#the-settings-file-v171) in the reference, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
 

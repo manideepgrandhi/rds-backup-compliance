@@ -1055,7 +1055,7 @@ var REF_GROUPS = [
   { k: "profile", def: "(empty)", kind: "scope", what: "AWS CLI profile names, one per account (for example <code>prod,nonprod,dev</code>). Each profile is scanned in turn and gets its own report. Empty = the account you are logged in to (for example the jump box IAM role).",
     accepts: "A comma-separated list of names. The script does not check the names itself; a profile with no valid credentials stops the run in the credentials pre-check (exit code 2).",
     flag: "<code>-P, --profile NAME</code> (repeatable or comma-separated). The first <code>-P</code> on the command line replaces the conf list; later ones add to it." },
-  { k: "all-regions", def: "yes", kind: "scope", what: "<code>yes</code> = scan every enabled region of the account (the script asks AWS for the list; regions with no databases are left out of the report). <code>no</code> = scan only the region(s) in <code>region</code> below.",
+  { k: "all-regions", def: "no", kind: "scope", what: "<code>yes</code> = scan every enabled region of the account (the script asks AWS for the list; regions with no databases are left out of the report). <code>no</code> = scan only the region(s) in <code>region</code> below.",
     accepts: BOOL, flag: "<code>-A, --all-regions</code> (sets yes). Giving <code>-r</code> on the command line switches it to no for that run." },
   { k: "region", def: "(empty)", kind: "scope", what: "Region(s) to scan when <code>all-regions=no</code>, for example <code>us-east-1,ap-south-1</code>. Empty = the region from your environment or profile.",
     accepts: "A comma-separated list of region names (not validated by the script).", flag: "<code>-r, --region REGION</code> (repeatable or comma-separated)." },

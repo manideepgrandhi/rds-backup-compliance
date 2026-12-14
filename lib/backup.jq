@@ -189,7 +189,7 @@ def evaluate:
   | ($today - $cfg.weekly_window_days + 1) as $wstart
   | mback($today; $mi; $cfg.monthly) as $mstart0
   | ($mstart0 - MONTHLY_SLACK_DAYS) as $mstart
-  # weekly / monthly / yearly: N/A for secondaries and replicas (daily only), UNKNOWN if recovery points are unreadable.
+  # weekly / monthly / yearly: N/A for secondaries and replicas (daily only, unless replica-exempt-engines makes them always COMPLIANT), UNKNOWN if recovery points are unreadable.
   # weekly candidates go back 7 days at a time from $lastw; monthly candidates are the first <weekday> of past months.
   | ([ $rps[] | select(.class == "weekly") | .created_epoch ]) as $wp
   | ([ $rps[] | select(.class == "monthly") | .created_epoch ]) as $mp
@@ -424,8 +424,9 @@ def crow: . as $r | [.account_id, .region, .identifier, .type, .engine, .engine_
               (if .pitr.on then "yes" else "no" end), .pitr.since, (.account_name // "")] + [exc_cols[] as $c | $r[$c] // ""];
 # Short compliance CSV (the script default; --full-csv writes the full chead / crow set above). cshort picks these columns by
 # header name, so the order below is the file order and the full definitions stay available to the HTML page.
-def SHORT_CSV: ["account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status"]
-    + ycols(["yearly_status"]) + ["latest_weekly","latest_monthly","last_automated_" + ($cfg.tz_label | ascii_downcase),"retention_days","gaps","warnings"] + exc_cols;
+def SHORT_CSV: ["account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status",
+      "daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected"]
+    + ycols(["yearly_status","yearly_found","yearly_expected"]) + ["latest_weekly","latest_monthly","last_automated_" + ($cfg.tz_label | ascii_downcase),"retention_days","gaps","warnings"] + exc_cols;
 # cshort(full): the short CSV columns of a full chead or crow array.
 def cshort($full): chead as $h | [ SHORT_CSV[] as $n | $full[$h | index($n)] ];
 # full_csv: --full-csv was given (1; the argument is optional, so other callers need not pass it).
@@ -466,21 +467,23 @@ def comptxt($t): if $t.compliance.pct == null then "Compliance: - (nothing due y
   else "Compliance: \($t.compliance.pct)% (\($t.compliance.compliant) of \($t.compliance.of))" end
   + (if $t.not_yet_due > 0 then ", \($t.not_yet_due) not yet due not counted" else "" end);
 # ruletxt_schedule: the rules in effect as one line in check-mode=schedule (unchanged since v1.7.2).
-def ruletxt_schedule: "daily: each of the last \($cfg.daily) days (RDS automated, last <= \($cfg.daily_max_age_h)h)"
+# secdaily: a secondary / replica row is checked for daily backups only (not covered by replica-exempt-engines). The "daily only" note is shown only then.
+def secdaily($R): [$R[] | select((.global_role == "secondary" or .global_role == "replica") and (role_exempt(.) | not))] | length > 0;
+def ruletxt_schedule($RR): "daily: each of the last \($cfg.daily) days (RDS automated, last <= \($cfg.daily_max_age_h)h)"
   + " · weekly every \(wdname($cfg.weekly_weekday)) " + (if $cfg.weekly == "auto" then "in the last \($cfg.weekly_window_days) days" else "x\($cfg.weekly)" end)
   + " (retention \($cfg.weekly_retention_days)d, counted \($cfg.weekly_min_days)-\($cfg.weekly_max_days)d)"
   + " · monthly first \(wdname($cfg.monthly_weekday)) x\($cfg.monthly) (retention \($cfg.monthly_retention_days)d, counted \($cfg.monthly_min_days)-\($cfg.monthly_max_days)d)"
   + (if yon then " · yearly x\($cfg.yearly)" else "" end)
-  + " · daily retention \(dret)d · retention ±\(rtol)d · schedule ±\($cfg.tolerance_days)d, UTC dates · global secondaries: daily only" + (if $cfg.replica_exempt_engines | length > 0 then " · replica-exempt-engines \($cfg.replica_exempt_engines | join(",")): always COMPLIANT" else "" end);
+  + " · daily retention \(dret)d · retention ±\(rtol)d · schedule ±\($cfg.tolerance_days)d, UTC dates" + (if secdaily($RR) then " · global secondaries: daily only" else "" end) + (if $cfg.replica_exempt_engines | length > 0 then " · replica-exempt-engines \($cfg.replica_exempt_engines | join(",")): always COMPLIANT" else "" end);
 # ruletxt_counts: the same line in check-mode=counts (weekday, monthly-rule and tolerance-days are not used).
-def ruletxt_counts: "check-mode counts: daily at least \($cfg.daily) of the last \($cfg.daily) days have an RDS automated backup (last <= \($cfg.daily_max_age_h)h)"
+def ruletxt_counts($RR): "check-mode counts: daily at least \($cfg.daily) of the last \($cfg.daily) days have an RDS automated backup (last <= \($cfg.daily_max_age_h)h)"
   + " · weekly at least " + (if $cfg.weekly == "auto" then "\($cfg.weekly_window_days / DAYS_PER_WEEK | floor)" else "\($cfg.weekly)" end) + " points in the last \($cfg.weekly_window_days) days"
   + " (retention \($cfg.weekly_retention_days)d, counted \($cfg.weekly_min_days)-\($cfg.weekly_max_days)d)"
   + " · monthly at least \($cfg.monthly) points in the last \($cfg.monthly) month\(if $cfg.monthly == 1 then "" else "s" end) (+\(MONTHLY_SLACK_DAYS) days) (retention \($cfg.monthly_retention_days)d, counted \($cfg.monthly_min_days)-\($cfg.monthly_max_days)d)"
   + (if yon then " · yearly x\($cfg.yearly)" else "" end)
-  + " · daily retention \(dret)d · retention ±\(rtol)d, UTC dates · global secondaries: daily only" + (if $cfg.replica_exempt_engines | length > 0 then " · replica-exempt-engines \($cfg.replica_exempt_engines | join(",")): always COMPLIANT" else "" end);
+  + " · daily retention \(dret)d · retention ±\(rtol)d, UTC dates" + (if secdaily($RR) then " · global secondaries: daily only" else "" end) + (if $cfg.replica_exempt_engines | length > 0 then " · replica-exempt-engines \($cfg.replica_exempt_engines | join(",")): always COMPLIANT" else "" end);
 # ruletxt: the rules in effect as one line (text output header).
-def ruletxt: if counts then ruletxt_counts else ruletxt_schedule end;
+def ruletxt($RR): if counts then ruletxt_counts($RR) else ruletxt_schedule($RR) end;
 # v1.5.1 page header: one bullet per rule, every value from $cfg; tolerances / counted ranges in ⓘ tips
 # htip(text): HTML info icon with text as its tooltip.
 def htip($t): " <span class=\"ti\" tabindex=\"0\" title=\"\($t | @html)\">&#9432;</span>";
@@ -502,7 +505,7 @@ def hdrhtml($R):
     + htip("Counted when retention is \($mmin)-\($cfg.monthly_max_days)d; retention ±\(rtol)d; schedule ±\($cfg.tolerance_days)d; dates in UTC") + "</li>" end)
   + (if yon then "<li id=\"h-yearly\">Yearly: last \($cfg.yearly)</li>" else "" end)
   + (if $cfg.replica_exempt_engines | length > 0 then "<li id=\"h-exempt\">Role=replica/secondary matching \($cfg.replica_exempt_engines | join(",")): always COMPLIANT</li>" else "" end)
-  + (if [$R[] | select(.global_role == "secondary" or .global_role == "replica")] | length > 0 then "<li id=\"h-global\">Global secondaries: daily only</li>" else "" end)
+  + (if secdaily($R) then "<li id=\"h-global\">Global secondaries: daily only</li>" else "" end)
   + "</ul>";
 
 # orphaned manual snapshots (data .orphans, absent in v1.0/v1.1 files). Source status of one entry:
@@ -623,7 +626,7 @@ def pack:
     ($D.all_totals // totals_all) as $t   # with --non-compliant-only the totals still count every server
     | "RDS backup compliance - account \($D | accounts_label)",
       "Generated \($now | utc) / \($now | loc)",
-      "Rule: \(ruletxt)",
+      "Rule: \(ruletxt($R))",
       "Orphaned manual snapshots: \(osumtxt($OT)) at $\(price)/GB-month - rough upper estimate, snapshot billing is incremental",
       comptxt($t),
       "Resources \($t.resources): compliant \($t.compliant)\(if $t.exceptions then " (incl. \($t.exceptions.applied) exceptions)" else "" end), non-compliant \($t.non_compliant), not yet due \($t.not_yet_due), unknown \($t.unknown)",

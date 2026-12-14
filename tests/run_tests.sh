@@ -150,13 +150,18 @@ HDR+=',"status","not_yet_due","gaps","warnings","weekly_retention","monthly_rete
 HDR+=',"retention_mismatch_count","retention_mismatch","excess_daily","excess_weekly","excess_monthly","excess","over_retention_count","over_retention","counted_in_compliance_pct","pitr_enabled","pitr_since_utc","account_name"'
 chk "csv header" grep -qxF "$HDR" "$CSV"
 # v1.12.0: the default CSV is the short one (15 columns); --full-csv (above) writes every column; the HTML picker keeps every column
-SHORT_HDR='"account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status","latest_weekly","latest_monthly","last_automated_ist","retention_days","gaps","warnings"'
+SHORT_HDR='"account_id","account_name","region","identifier","engine","status","daily_status","weekly_status","monthly_status","daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected","latest_weekly","latest_monthly","last_automated_ist","retention_days","gaps","warnings"'
 t csvshort 0 fleet -P prod -r us-east-1 -F csv
-chk "default csv: the 15 short columns in order" bash -c "head -1 '$OUT/csvshort.out' | tr -d '\r' | grep -qxF '$SHORT_HDR'"
+chk "default csv: the 21 short columns in order" bash -c "head -1 '$OUT/csvshort.out' | tr -d '\r' | grep -qxF '$SHORT_HDR'"
 chk "default csv: 6 rows + header" test "$(wc -l <"$OUT/csvshort.out")" -eq 7
-t csvshort_y 0 fleet -P prod -r us-east-1 --yearly 1 -F csv; has csvshort_y out '"monthly_status","yearly_status","latest_weekly"'
+t csvshort_y 0 fleet -P prod -r us-east-1 --yearly 1 -F csv; has csvshort_y out '"monthly_expected","yearly_status","yearly_found","yearly_expected","latest_weekly"'
 t csvshort_tz 0 fleet -P prod -r us-east-1 --tz UTC -F csv; has csvshort_tz out '"last_automated_utc","retention_days"'
 chk "html page data still has all 54 CSV columns (Download CSV picker)" bash -c "test \$(python3 '$HERE/page_data.py' '$HTML' | jq '.csvh | length') -eq 54"
+# v1.12.0: "daily only" only when a secondary / replica is not covered by replica-exempt-engines
+t sechdr_off 0 fleet -P prod -r us-east-1,us-west-2 -F html,text -o "$OUT/sh_off" --replica-exempt-engines ''
+t sechdr_on 0 fleet -P prod -r us-east-1,us-west-2 -F html,text -o "$OUT/sh_on" --replica-exempt-engines "oracle-*,aurora-*"
+chk "header wording: no exemption -> HTML and text say 'daily only'" bash -c "grep -q 'id=\"h-global\">Global secondaries: daily only' \"$OUT\"/sh_off/*.html && grep -q 'global secondaries: daily only' \"$OUT\"/sh_off/*.txt"
+chk "header wording: shipped exemption covers the secondaries -> only the always COMPLIANT line" bash -c "! grep -q 'h-global' \"$OUT\"/sh_on/*.html && ! grep -q 'daily only' \"$OUT\"/sh_on/*.txt && grep -q 'h-exempt' \"$OUT\"/sh_on/*.html"
 chk "--full-csv in --help" bash -c "'$SCRIPT' --config '$BASECONF' --help 2>&1 | grep -q -- '--full-csv'"
 chk "every shell script has the author line after the shebang" bash -c "for f in '$SCRIPT' '$HERE/run_tests.sh'; do test \"\$(sed -n 2p \"\$f\")\" = '# Author: Manideep Grandhi' || exit 1; done"
 # v1.4.0 strict retention / excess / over-retention / compliance %
@@ -689,7 +694,7 @@ chk "shipped conf: every setting key listed once" bash -c "! grep -E '^[a-z-]+='
 REQ="$(sed -n '/^readonly -a REQUIRED_KEYS=(/,/)$/p' "$SCRIPT" | sed 's/.*(//; s/)//' | tr -s ' \n' '\n' | grep -v '^$' | sort)"
 chk "shipped conf: keys are exactly the script's REQUIRED_KEYS ($(wc -l <<<"$REQ") keys)" test "$(grep -E '^[a-z-]+=' "$SHIPPED" | cut -d= -f1 | sort)" == "$REQ"
 chk "shipped conf: headings in the agreed order" test "$(grep -oE '^## =+ [A-Z][^=]+' "$SHIPPED" | sed -E 's/^## =+ //; s/ +$//' | paste -sd'|')" == "Accounts and regions|Schedule|Output|Snapshot audit|Report retention|Email|Account names (display only)|Advanced (rarely changed)"
-chk "shipped conf: main values as agreed" bash -c "for kv in profile= all-regions=yes daily=7 daily-max-age=26 weekly-weekday=sat weekly-retention-days=30 monthly-rule=first-sun monthly=12 monthly-retention-days=365 'replica-exempt-engines=oracle-*,aurora-*' format=html,csv output-dir=./reports tz=Asia/Kolkata non-compliant-only=no log-file=./reports/run.log manual-older-than=90 snapshot-price-per-gb=0.021 keep-reports=30 alert-email= alert-on=noncompliant attach-html=yes attach-csv=yes attach-prefix=backup_compliance weekly-window-days= daily-retention-days=; do grep -qxF \"\$kv\" '$SHIPPED' || { echo \"missing \$kv\"; exit 1; }; done"
+chk "shipped conf: main values as agreed" bash -c "for kv in profile= all-regions=no daily=7 daily-max-age=26 weekly-weekday=sat weekly-retention-days=30 monthly-rule=first-sun monthly=12 monthly-retention-days=365 'replica-exempt-engines=oracle-*,aurora-*' format=html,csv output-dir=./reports tz=Asia/Kolkata non-compliant-only=no log-file=./reports/run.log manual-older-than=90 snapshot-price-per-gb=0.021 keep-reports=30 alert-email= alert-on=noncompliant attach-html=yes attach-csv=yes attach-prefix=backup_compliance weekly-window-days= daily-retention-days=; do grep -qxF \"\$kv\" '$SHIPPED' || { echo \"missing \$kv\"; exit 1; }; done"
 chk "shipped conf: only fake account numbers" bash -c "! grep -E '^[0-9]{12} ' '$SHIPPED' | grep -vqE '^(111111111111|222222222222|333333333333) '"
 chk "repo: the .example file is gone and the conf is not git-ignored" bash -c "[[ ! -e '$HERE/../rds_backup_compliance_report.conf.example' ]] && ! git -C '$HERE/..' check-ignore -q rds_backup_compliance_report.conf 2>/dev/null"
 chk "repo: compliance_exceptions.conf is tracked (not git-ignored) and the .example is gone" bash -c "[[ ! -e '$HERE/../compliance_exceptions.conf.example' ]] && ! git -C '$HERE/..' check-ignore -q compliance_exceptions.conf 2>/dev/null"
@@ -729,7 +734,7 @@ act partial2 1 -P prod --config "$AC/nodaily.conf"; hasnt partial2 err 'No such 
 { cat "$SHIPPED"; echo '111111111111 = again'; } >"$ACF"; act dupacct 1 --check-config; has dupacct err 'account 111111111111 is listed twice'
 sed 's/^weekly=auto$/weekly=x/' "$SHIPPED" >"$ACF"; act badval 1 --check-config; has badval err 'Config .*autoconf/rds_backup_compliance_report\.conf:[0-9]+: --weekly must be a whole number'
 { cat "$SHIPPED"; echo 'bogus = 1'; } >"$ACF"; act badkey 1 --check-config; has badkey err 'Config .*\.conf:[0-9]+: unknown key .bogus.'
-sed 's/^all-regions=yes$/all-regions=maybe/' "$SHIPPED" >"$ACF"; act badbool 1 --check-config; has badbool err '--all-regions must be yes or no'
+sed 's/^all-regions=no$/all-regions=maybe/' "$SHIPPED" >"$ACF"; act badbool 1 --check-config; has badbool err '--all-regions must be yes or no'
 sed 's/^alert-email=$/alert-email=dba@example.com,bad address/' "$SHIPPED" >"$ACF"; act bademail 1 --check-config; has bademail err 'conf:[0-9]+: Invalid --alert-email address: bad'
 sed 's/^keep-reports=30$/keep-reports=-1/' "$SHIPPED" >"$ACF"; act badkeep 1 --check-config; has badkeep err '--keep-reports must be a whole number'
 sed 's/^format=html,csv$/format=/' "$SHIPPED" >"$ACF"; act emptyfmt 1 --check-config; has emptyfmt err 'format is empty'
@@ -743,7 +748,7 @@ jqt cfgother '.accounts[0].name == "prod-core"' "$OUT/cfgother.out"
 act cfgother_cli 0 -P prod --config "$AC/other.conf" --weekly 4; rowt cfgother_cli orders-aurora-pg15 '.weekly.need == 4'
 act cc_other 0 --check-config --config "$AC/other.conf"; has cc_other out '\(--config\)$'; has cc_other out '^  weekly +5 +conf$'
 # the shipped file as is: all regions, html + csv + manual audit into ./reports, a run log, account names
-act shiprun 0 -P prod
+act shiprun 0 -P prod -A   # v1.12.0: the shipped conf has all-regions=no
 chk "shipped run: html, csv, backups csv, orphaned csv, manual audit csv in ./reports" bash -c "cd '$AC/reports' && compgen -G 'rds_backup_compliance_111111111111_*[0-9].html' && compgen -G 'rds_backup_compliance_111111111111_*[0-9].csv' && compgen -G '*_backups.csv' && compgen -G '*_orphaned_snapshots.csv' && compgen -G '*_manual_older_than_90d.csv'" >/dev/null
 chk "shipped run: log-file ./reports/run.log written" grep -q 'resources: 8, non-compliant: [0-9]' "$AC/reports/run.log"
 has shiprun err '5 regions scanned'; has shiprun err 'keep-reports: 0 old report file\(s\) deleted'
@@ -1089,6 +1094,8 @@ if git -C "$HERE/.." rev-parse -q --verify 'v1.7.2^{commit}' >/dev/null 2>&1; th
         # Do not sed 1.11.0 across the file: unescaped dots would also rewrite timestamps such as 1783224000.
         # HTML layout (viewport, filters, Status width) can change; compare embedded row data.
         # legacy_norm.py also ignores the tool version field.
+        # v1.12.0: the text Rule line says "global secondaries: daily only" only when a secondary / replica is not exempt (us-east-1 has none)
+        if [[ "$fmt" == text ]]; then sed -i 's/ · global secondaries: daily only//' "$o.old" "$o.new"; fi
         chk "schedule mode identity with v1.7.2: $name ($fmt)" python3 "$HERE/legacy_norm.py" "$o.old" "$o.new" "$fmt"
         [[ -s "$o.new" ]] || bad "schedule mode identity: $name produced no output"; cd "$HERE" || return; }
     same172 fleet json -P prod,nonprod,dev -A; same172 fleet_csv csv -P prod,nonprod,dev -A; same172 fleet_text text -P prod,nonprod,dev -A

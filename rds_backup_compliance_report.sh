@@ -15,7 +15,8 @@
 #           automated backups kept past retention: warnings.
 #   yearly  yearly=N checks N points with retention over the monthly range; 0 = off
 #   Dates before the resource was created are never expected. Points whose retention fits no class: warning only.
-#   Aurora global database secondaries and read replicas: daily only (weekly / monthly / yearly N/A).
+#   Aurora global database secondaries and read replicas: daily only (weekly / monthly / yearly N/A), unless
+#   replica-exempt-engines covers their engine; then they are always COMPLIANT.
 #   replica-exempt-engines: those Role=replica/secondary engines are always COMPLIANT (all schedules N/A).
 # check-mode=counts (v1.8.0, off by default): no weekday placement. Same settings, counted instead:
 #   daily   at least daily of the last daily closed UTC days have an RDS automated backup (retention and daily-max-age as above)
