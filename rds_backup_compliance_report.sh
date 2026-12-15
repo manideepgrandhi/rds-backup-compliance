@@ -26,7 +26,7 @@
 #           a catch-up point counts like a regular one
 #   weekly-weekday, monthly-rule and tolerance-days are ignored. Gaps read like "weekly 3/4 in last 30d".
 # Role (global_role column): replica | secondary (global DB member) | primary (everything else, v1.7.0; was none) | unknown (global clusters unreadable).
-# Status: COMPLIANT | NON-COMPLIANT (gaps column) | NOT YET DUE (resource too young) | UNKNOWN (a call failed).
+# Status: COMPLIANT | NON-COMPLIANT (gaps column) | NOT YET DUE (no backup owed yet, about the first day) | UNKNOWN (a call failed).
 # Config (v1.7.1): every setting comes from ONE file, rds_backup_compliance_report.conf next to the script (required;
 #   --config FILE uses another complete file instead). CLI options override it. There are no setting values in this
 #   script or in lib/. --check-config validates the files and shows each setting's source.

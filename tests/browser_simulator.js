@@ -10,7 +10,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
 // the shipped conf: key -> value (every setting in the file, in order)
 const conf = {}; fs.readFileSync(path.join(ROOT, 'rds_backup_compliance_report.conf'), 'utf8').split('\n').forEach(l => { const m = /^([a-z][a-z-]*)=(.*)$/.exec(l); if (m) conf[m[1]] = m[2]; });
 // statuses of the 15 original presets (schedule mode) as they were in v1.7.2 / before check-mode existed
-const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'NON-COMPLIANT', 'UNKNOWN', 'NOT YET DUE', 'NON-COMPLIANT', 'COMPLIANT'];
+const OLD = ['COMPLIANT', 'NOT YET DUE', 'COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'NON-COMPLIANT', 'UNKNOWN', 'COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT'];
 (async () => {
   if (shots) fs.mkdirSync(shots, {recursive: true});
   const b = await p.launch({executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox']});
@@ -34,7 +34,7 @@ const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMP
   r = await preset(16); eq([r.status, r.w, r.gaps], ['NON-COMPLIANT', [3, 4, 4, 'FAIL'], 'weekly 3/4 in last 30d'], 'counts: a real miss = weekly 3/4 NON-COMPLIANT');
   ok(/1 more needed/.test(await g.evaluate(() => document.getElementById('right').innerHTML)), 'real miss shows "1 more needed"');
   r = await preset(17); eq([r.status, r.m], ['COMPLIANT', [12, 12, 'OK']], 'counts: monthly catch-up = 12/12 COMPLIANT');
-  r = await preset(18); eq([r.status, r.w[3], r.m[2], r.d], ['NOT YET DUE', 'DUE', 'DUE', 'OK'], 'counts: young cluster NOT YET DUE (weekly, monthly), daily OK');
+  r = await preset(18); eq([r.status, r.w[3], r.m[2], r.d], ['COMPLIANT', 'DUE', 'DUE', 'OK'], 'counts: young cluster COMPLIANT (owes backups, all found; weekly, monthly still building up), daily OK');
   ok(/NOT YET DUE until/.test(r.right), 'counts: young cluster explanation gives the due date');
   // conf form: the check-mode select, and the three ignored settings are greyed in counts mode only
   await preset(0);

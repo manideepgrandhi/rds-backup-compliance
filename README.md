@@ -33,8 +33,8 @@ A quick look on the screen: `./rds_backup_compliance_report.sh -F text -o '' --n
 
 | Status | Meaning |
 |---|---|
-| **COMPLIANT** | Every check that applies passes. |
-| **NOT YET DUE** | The server is too new to have the full set of backups, but it has one for every scheduled day since it was created. The report says when each check will be full. These servers are left out of the compliance percentage. |
+| **COMPLIANT** | Every backup owed so far is there. A new server counts from day 1: once it owes a backup and nothing owed is missing, it is COMPLIANT. |
+| **NOT YET DUE** | No backup is owed yet: nothing was expected so far, which is about the first day after the server was created. These servers are left out of the compliance percentage. A new server that already owes backups and has them all is **COMPLIANT** and counted in the percentage, even while its daily, weekly or monthly history is still building up (shown as `4/4 so far (target 7)`). The `not_yet_due` column still says when each check will be full. |
 | **NON-COMPLIANT** | At least one check fails. The **Gaps** column lists what is missing, for example `weekly 4/5 missing Sat 24 Oct`. |
 | **UNKNOWN** | A needed AWS call was denied or failed, for example `backup:ListRecoveryPointsByBackupVault`. |
 

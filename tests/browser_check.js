@@ -39,7 +39,7 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
   ok(DD.cfg.yearly > 0 ? ths.includes('Yearly') : !ths.includes('Yearly'), 'Yearly column only when yearly > 0 (' + DD.cfg.yearly + ')');
   ok(await g.evaluate(() => [...document.querySelectorAll('#main td.cr')].some(t => / days$/.test(t.textContent))), 'Created cell shows age in days');
   const nydN = DD.rows.filter(r => r.status === 'NOT YET DUE').length;
-  ok(nydN > 0 && DD.rows.filter(r => r.status === 'NOT YET DUE').every(r => !/not yet due/i.test(r.gsum || '')),
+  ok(DD.rows.filter(r => r.status === 'NOT YET DUE').every(r => !/not yet due/i.test(r.gsum || '')),
     'NOT YET DUE rows do not repeat that in the Issues summary');
   ok(await g.evaluate(() => [...document.querySelectorAll('#f-show option')].every(o => o.value !== 'nyd' && o.textContent !== 'Not yet due')),
     'Issue dropdown has no Not yet due option');
@@ -49,7 +49,7 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
   ok(io === ',warn,retmis,excess,overret,due', 'Issue dropdown: All, Points not counted, Retention mismatch, Excess backups, Holds more than retention, Due (' + io + ')');
   ok(issueOpts.some(o => o[0] === 'due' && o[1] === 'Due'), 'Issue dropdown has Due');
   ok(!issueOpts.some(o => /miss/.test(o[0]) || /missed|Latest (weekly|monthly) due/.test(o[1])), 'Issue dropdown has no latest weekly / monthly due or missed options');
-  ok(issueOpts.some(o => o[0] === 'due' && o[2] === 'Latest weekly or monthly slot still open with no AWS Backup point yet; take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts. See the Latest weekly / Latest monthly columns for which one.'),
+  ok(issueOpts.some(o => o[0] === 'due' && o[2] === 'Latest weekly or monthly slot still open with no AWS Backup point yet, for a slot after the server was created; take an on-demand AWS Backup by Tuesday 5:30 AM IST so it counts. See the Latest weekly / Latest monthly columns for which one.'),
     'Due option has the fixed hover tip');
   const dueN = DD.rows.filter(r => (r.latest_weekly && r.latest_weekly.st === 'DUE') || (r.latest_monthly && r.latest_monthly.st === 'DUE')).length;
   await sel('f-show', 'due');
@@ -85,20 +85,24 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
       await g3.close();
     }
   }
-  await sel('f-status', 'NOT YET DUE'); s = await st();
-  ok(s.rows === nydN && s.rows > 0 && s.due === nydN, 'status filter NOT YET DUE (' + s.rows + ')');
-  ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].every(tr => /NOT YET DUE/.test((tr.querySelector('td[class*="s-"]') || {}).textContent || ''))), 'status filter NOT YET DUE: every visible row has that status');
+  // new rule: the default fleet has no NOT YET DUE server, so the Status dropdown may not offer it
+  const nydOpt = await g.evaluate(() => [...document.querySelectorAll('#f-status option')].some(o => o.value === 'NOT YET DUE'));
+  if (nydOpt) await sel('f-status', 'NOT YET DUE');
+  s = await st();
+  ok(nydN > 0 ? (nydOpt && s.rows === nydN && s.due === nydN) : (!nydOpt && s.rows === DD.rows.length), 'status filter NOT YET DUE (' + s.rows + ')');
+  ok(nydN === 0 || await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].every(tr => /NOT YET DUE/.test((tr.querySelector('td[class*="s-"]') || {}).textContent || ''))), 'status filter NOT YET DUE: every visible row has that status');
   // detail rows are built when a row is first opened (v1.9.0): open every row, check, close them again
   const toggleAll = () => g.evaluate(() => document.querySelectorAll('#main tbody tr.res').forEach(tr => tr.click()));
   await toggleAll();
-  ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.det')].every(tr => /full on/.test(tr.textContent))), 'not yet due rows show "full on <date>"');
+  ok(nydN === 0 || await g.evaluate(() => [...document.querySelectorAll('#main tbody tr.det')].every(tr => /full on/.test(tr.textContent))), 'not yet due rows show "full on <date>"');
   await toggleAll();
   ok(await g.evaluate(() => [...document.querySelectorAll('#main tbody td')].some(t => /so far \(target \d+\)/.test(t.textContent))), 'building-up cells show "x/y so far (target z)"');
   await shot('not_yet_due_filter');
   await g.click('#f-reset'); await sleep(50);
   // A NON-COMPLIANT young server still has not_yet_due / Building-up text; Status must not list it
-  const srcNyd = DD.rows.find(r => r.status === 'NOT YET DUE' && r.not_yet_due);
-  ok(!!srcNyd, 'fixture source: a NOT YET DUE row with Building-up text');
+  // new rule: a building-up server is COMPLIANT; the fixture turns a copy of it NON-COMPLIANT to check the Status filter
+  const srcNyd = DD.rows.find(r => r.status === 'NOT YET DUE' && r.not_yet_due) || DD.rows.find(r => r.not_yet_due && /so far/.test(JSON.stringify(r.cc || r.cells || '')));
+  ok(!!srcNyd, 'fixture source: a row with Building-up text');
   if (srcNyd) {
     const tmp = path.join(os.tmpdir(), 'rbc_nyd_fixture.html');
     let html = fs.readFileSync(file, 'utf8');
@@ -107,6 +111,8 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
     const fx = JSON.parse(JSON.stringify(data.rows.find(r => r.identifier === srcNyd.identifier && r.account_id === srcNyd.account_id)));
     fx.identifier = 'young-missing-pg'; fx.status = 'NON-COMPLIANT'; fx.gaps = 'daily 5/7 missing Mon 23 Nov';
     data.rows.push(fx);
+    const fy = JSON.parse(JSON.stringify(fx)); fy.identifier = 'young-nothing-owed-pg'; fy.status = 'NOT YET DUE'; fy.gaps = '';
+    data.rows.push(fy);   // a server with nothing owed yet, so the Status dropdown offers NOT YET DUE
     const json = JSON.stringify(data).replace(/</g, '\\u003c');
     html = html.slice(0, m.index) + '<script id="data" type="application/json">' + json + '</script>' + html.slice(m.index + m[0].length);
     fs.writeFileSync(tmp, html);
@@ -117,7 +123,7 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
     const idsOf = page => page.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].map(tr => String((tr.children[3] || {}).innerText || '')));
     await g2.select('#f-status', 'NOT YET DUE');
     const ids = await idsOf(g2);
-    ok(ids.some(t => t.includes(srcNyd.identifier)) && !ids.some(t => t.includes('young-missing-pg')),
+    ok(ids.some(t => t.includes('young-nothing-owed-pg')) && !ids.some(t => t.includes('young-missing-pg')),
       'Status NOT YET DUE excludes NON-COMPLIANT young server');
     await g2.close();
   }
@@ -229,7 +235,7 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
   const pc = () => g.evaluate(() => { const c = document.querySelector('.card[data-k="compliance"]'); return c ? c.textContent : ''; });
   const pcx = rs => { const due = rs.filter(r => r.status !== 'NOT YET DUE'), c = rs.filter(r => r.status === 'COMPLIANT').length;
     return (due.length ? Math.round(100 * c / due.length) + '%' : '-') + 'compliant (' + c + ' of ' + due.length + ')'; };
-  let pct = await pc(); ok(pct.startsWith(pcx(DD.rows)) && /not yet due, not counted/.test(pct), 'compliance card (' + pct + ')');
+  let pct = await pc(); ok(pct.startsWith(pcx(DD.rows)) && (nydN === 0 || /not yet due, not counted/.test(pct)), 'compliance card (' + pct + ')');
   ok(await g.evaluate(() => { const f = document.querySelector('#comp .filters'), r = document.getElementById('regions'), m = document.getElementById('main');
     return !!(f.compareDocumentPosition(r) & 4) && !!(r.compareDocumentPosition(m) & 4) && document.querySelector('.card[data-k="compliance"]') === document.querySelector('#cards .card'); }), 'per-region table between filters and main table; % card first');
   const rhead = await g.evaluate(() => [...document.querySelectorAll('#regions thead th')].map(t => t.textContent));

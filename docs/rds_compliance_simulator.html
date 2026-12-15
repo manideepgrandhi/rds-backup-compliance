@@ -335,20 +335,21 @@ function sched(cand, pts, tol, n, low, cday, now){
 }
 function stx(c){ return c.have < c.need ? "FAIL" : (c.need < c.target ? "DUE" : "OK"); }
 function lastDue(mi, wd, today){ var d = firstdow(mi, wd); return d <= today ? d : firstdow(mi - 1, wd); }
-function lastCheck(pts, due, tol, cday, now){
+function lastCheck(pts, due, tol, cday, now, next){
   var newest = pts.length ? Math.max.apply(null, pts) : null;
   var iso = (newest == null) ? "" : diso(dayOf(newest));
   var hit = pts.some(function(e){ return e >= (due - tol) * SPD && e < (due + 1 + tol) * SPD; });
   var closed = ((due + 1 + tol) * SPD) <= now;
   var out;
-  if (due <= cday || (!hit && !closed)) out = { st: "DUE", iso: "", exp_d: due };
+  if (due <= cday) out = { st: "NOT YET DUE", iso: "", exp_d: due, next_d: next };
   else if (hit) out = { st: "OK", iso: iso, exp_d: due };
+  else if (!closed) out = { st: "DUE", iso: "", exp_d: due };
   else out = { st: "MISSED", iso: iso, exp_d: due };
   out.text = lastTxt(out);
   return out;
 }
 function lastTxt(x){
-  return x.st;
+  return (x.st === "NOT YET DUE" && x.next_d != null) ? "NOT YET DUE (first due " + dshort(x.next_d) + " " + dgm(x.next_d)[0] + ")" : x.st;
 }
 var LAST_NA = { st: "N/A", iso: "", exp_d: null, text: "N/A" }, LAST_UNK = { st: "UNKNOWN", iso: "", exp_d: null, text: "UNKNOWN" };
 /* counts mode result of one schedule, same shape as sched(): the found count is capped at what is expected now, so a young cluster reads "2/2 so far (target 4)". No dates are listed. */
@@ -442,8 +443,10 @@ function evaluate(r, cfg, now){
   else {
     var wp2 = rps.filter(function(p){ return p.cls === "weekly"; }).map(function(p){ return p.created_epoch; });
     var mp2 = rps.filter(function(p){ return p.cls === "monthly"; }).map(function(p){ return p.created_epoch; });
-    lw = lastCheck(wp2, lastw, tol, cday, now);
-    lm = lastCheck(mp2, lastDue(mi, md, today), tol, cday, now);
+    var f1 = cday + 1, wnext = f1 + ((wd - dow(f1) + 7) % 7), mnext = null, cmn = monthIndex(cday * SPD);
+    for (var q = 0; q < 3 && mnext == null; q++) { var fq = firstdow(cmn + q, md); if (fq > cday) mnext = fq; }
+    lw = lastCheck(wp2, lastw, tol, cday, now, wnext);
+    lm = lastCheck(mp2, lastDue(mi, md, today), tol, cday, now, mnext);
   }
   function mtxt(k, c){ return (c.missing || []).map(k === "monthly" ? mlabel : dshort).join(", "); }
   var gaps = [];
@@ -459,7 +462,8 @@ function evaluate(r, cfg, now){
   var mis = rps.filter(function(p){ return p.cls === "mismatch"; });
   var sts = [daily.st]; ["weekly", "monthly", "yearly"].forEach(function(k){ if (wmy[k].st !== "OFF") sts.push(wmy[k].st); });
   var any = function(x){ return sts.indexOf(x) >= 0; };
-  var status = any("FAIL") ? "NON-COMPLIANT" : (any("UNKNOWN") ? "UNKNOWN" : (any("DUE") ? "NOT YET DUE" : "COMPLIANT"));
+  var nothingOwed = [daily, wmy.weekly, wmy.monthly].every(function(c){ return (c.need || 0) === 0; }) && daily.st !== "N/A";
+  var status = any("FAIL") ? "NON-COMPLIANT" : (any("UNKNOWN") ? "UNKNOWN" : (nothingOwed ? "NOT YET DUE" : "COMPLIANT"));
   /* per recovery point: counted or not, and why (the HTML row detail of the real report) */
   function wtxt(){ return "the weekly range " + cfg.weekly_min_days + "-" + cfg.weekly_max_days + "d (expected " + cfg.weekly_retention_days + "d)"; }
   function mtxt2(){ return "the monthly range " + cfg.monthly_min_days + "-" + cfg.monthly_max_days + "d (expected " + cfg.monthly_retention_days + "d)"; }
@@ -955,7 +959,7 @@ function render(){
   var why;
   if (row0.status === "NON-COMPLIANT") why = "At least one tier FAILED (" + winTiers.join(", ") + "). One failure is enough: it beats everything else.";
   else if (row0.status === "UNKNOWN") why = "No tier failed, but " + winTiers.join(", ") + " could not be read from AWS. 'Cannot tell' is never a pass.";
-  else if (row0.status === "NOT YET DUE") why = "No tier failed. " + winTiers.join(", ") + " " + (winTiers.length === 1 ? "is" : "are") + " not due yet because the cluster is too young. It is left out of the compliance % until then.";
+  else if (row0.status === "NOT YET DUE") why = "No tier failed, and no daily, weekly or monthly backup is owed yet (nothing expected so far). It is left out of the compliance % until then.";
   else why = "Every tier that applies is OK (a tier that is N/A or off does not count).";
   if (row.exception === "yes" && row0.status !== "COMPLIANT") why += " The active exception then overrides this result.";
   var ov = '<div class="card"><h2>Verdict for <span style="color:var(--blue)">' + esc(S.id) + '</span></h2><div style="display:flex;gap:14px;align-items:center;flex-wrap:wrap">' + badge(final, shown, true) + '<div style="flex:1;min-width:240px;font-size:16.5px">' + esc(why) + '</div></div>' +
@@ -1168,7 +1172,7 @@ var REF_GROUPS = [
 var REF_NOTES = [
  { h: "Check mode: schedule or counts (v1.8.0)", b: "<p><code>check-mode=schedule</code> (the default) is the v1.7.2 policy: a point for every scheduled day. <code>check-mode=counts</code> drops the calendar and counts points in a window, whatever weekday they were taken on.</p><p><b>Counts rules:</b> daily = at least N of the last N days have an automated backup; weekly = at least <code>weekly</code> points (auto = floor(<code>weekly-window-days</code> / 7), 4 for 30 days) with a weekly keep-time created in the last <code>weekly-window-days</code> days; monthly = at least N points with a monthly keep-time created in the last N months (the same day of the month N months ago, minus 7 days of slack). A young server is only expected to have the whole weeks (closed days) or whole months (not counting the current one) since creation, and stays NOT YET DUE until then.</p><p><b>Ignored in counts mode:</b> <code>weekly-weekday</code>, <code>monthly-rule</code> and <code>tolerance-days</code>. <b>Unchanged:</b> keep-time ranges, retention highlights, <code>daily-max-age</code>, exceptions, replica rules. Gaps name the window instead of dates, for example <code>weekly 3/4 in last 30d</code>.</p>", presets: ["Counts: Saturday missed, re-run Monday", "Counts: a real miss (3 of 4)", "Counts: monthly catch-up", "Counts: young cluster (10 days)"] },
  { h: "The creation day is never expected", b: "<p>A backup on or before the day the cluster was created is never required. That is true for daily, weekly and monthly alike. The first backup the script expects is the next scheduled day <b>after</b> the creation day.</p><p><b>Created on the first Sunday (Sun 1 Nov 2026):</b> 1 Nov itself is not expected, so monthly has nothing due yet (NOT YET DUE). The first monthly expected is Sun 6 Dec 2026.</p><p><b>Created on the Saturday before (Sat 31 Oct 2026):</b> the very next day, Sun 1 Nov, is a first-Sunday after creation, so that monthly backup is expected straight away. If it is missing the cluster is NON-COMPLIANT as soon as the tolerance window ends. In practice: a cluster created on the Saturday before a first Sunday must already be covered by the AWS Backup plan on day one.</p>", presets: ["Created on first Sunday (1 Nov 2026)", "Created on last Saturday (31 Oct 2026)"] },
- { h: "How the overall status is chosen", b: "<p>Each schedule gets OK, DUE (too young), FAIL, UNKNOWN, N/A or OFF. The overall status is the first that applies in this order: <b>NON-COMPLIANT</b> (any FAIL) &gt; <b>UNKNOWN</b> (an AWS call failed) &gt; <b>NOT YET DUE</b> (any DUE) &gt; <b>COMPLIANT</b>. So one missing backup beats a young cluster. NOT YET DUE servers are left out of the compliance percentage and show the date each schedule becomes due.</p>" },
+ { h: "How the overall status is chosen", b: "<p>Each schedule gets OK, DUE (too young), FAIL, UNKNOWN, N/A or OFF. The overall status is the first that applies in this order: <b>NON-COMPLIANT</b> (any FAIL) &gt; <b>UNKNOWN</b> (an AWS call failed) &gt; <b>NOT YET DUE</b> (no daily / weekly / monthly backup owed yet) gt; <b>COMPLIANT</b>. So one missing backup beats a young cluster. NOT YET DUE servers are left out of the compliance percentage and show the date each schedule becomes due.</p>" },
  { h: "Exceptions: a missed first monthly needs about a year", b: "<p>A missing monthly backup stays a failure for as long as that month is inside the 12-month window; it only drops out when the 13th first-Sunday point is due. Example from the simulator: a cluster created Sat 31 Oct 2026 whose Sun 1 Nov 2026 monthly point is missing shows <b>NON-COMPLIANT</b> every day (monthly 0/1, then 1/2 ... 11/12 missing Nov 2026) until <b>Sun 7 Nov 2027</b>.</p><p>So an exception that covers it needs an expiry date of at least <b>8 Nov 2027</b> (7 Nov is the first day it clears), roughly one year ahead. With a shorter expiry the server flips back to NON-COMPLIANT (flagged 'exception expired') the day after. The expiry is mandatory, is the last valid day (UTC), and an exception that is within 14 days of expiring, or no longer needed because the server is compliant anyway, is flagged in the report.</p>" },
  { h: "Known behaviour: false NON-COMPLIANT at the start of some months (monthly=12, retention 365)", b: "<p>With the shipped values a perfectly healthy cluster can show NON-COMPLIANT for about six days at the start of some months, with a gap such as <code>monthly 11/12 missing Feb 2026</code>.</p><p><b>Why:</b> the monthly point is kept exactly 365 days. The check expects 12 points: the first Sunday of each of the last 12 months, and this month's first Sunday does not count until it has happened. So until then the oldest of the 12 is last year's point of the same month. If last year's first Sunday fell on the 1st (this year's falls on the 7th), that old point has already expired (day 1 + 365 days) before this year's replacement exists.</p><p><b>When (default conf, simulator sweep over 2026-2028 on a healthy cluster):</b> 1-6 Jun 2026, 1-6 Feb 2027, 1-6 Mar 2027, 1-6 Nov 2027, 1-6 May 2028 and 31 Jul - 5 Aug 2028. It is not only February.</p><p><b>Ways around it</b> (not changed in the script): keep monthly points a week longer, for example 372 days in the AWS Backup plan and <code>monthly-retention-days=372</code> (monthly-days 300-400 still counts them); in the simulator this removed every false failure across the 3 years. Or check 11 months (<code>monthly=11</code>), which also removed them. A one-off exception for those days also works. <code>check-mode=counts</code> does <b>not</b> remove it: the monthly window has 7 days of slack, but a point kept exactly 365 days has still expired. On the same days the gap reads <code>monthly 11/12 in last 12 months</code> (simulator sweep 2026-2028, healthy cluster: 36 days in both modes). The same ways around it work in both modes: 372-day monthly points with <code>monthly-retention-days=372</code>, or <code>monthly=11</code> (both gave 0 false failures in the sweep).</p>" },
  { h: "Retention settings count points, they do not judge them", b: "<p>Whether an AWS Backup point is weekly or monthly depends only on its keep-time and the <code>weekly-days</code> / <code>monthly-days</code> ranges. <code>weekly-retention-days</code> and <code>monthly-retention-days</code> are only the keep-time you expect: a different value inside the range is a yellow highlight, not a failure. A keep-time outside both ranges (say 90 days) is not counted at all, so the weekly or monthly check then fails for lack of points. <i>Try the 'Monthly retention too short' preset.</i></p>" },
