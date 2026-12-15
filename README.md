@@ -1,6 +1,6 @@
 # rds-backup-compliance
 
-`rds_backup_compliance_report.sh` (v1.11.0) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
+`rds_backup_compliance_report.sh` (v1.12.0) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
 
 **What it checks**
 - **Daily:** RDS automated backups (7 days kept, one on each of the last 7 days, newest one not older than 26 hours).
@@ -49,7 +49,7 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | Setting | Shipped | Meaning |
 |---|---|---|
 | `profile` | empty | AWS CLI profile(s), one per account. Empty = the current login |
-| `all-regions` / `region` | `yes` / empty | Scan every enabled region, or only `region` |
+| `all-regions` / `region` | `no` / empty | Scan every enabled region (`yes` or `-A`), or only `region` / the profile's default region |
 | `check-mode` | `schedule` | `schedule` = a backup on each scheduled day. `counts` = enough backups in a window, any weekday |
 | `daily` / `daily-max-age` | `7` / `26` | Daily backups expected, and the newest one's maximum age in hours |
 | `weekly-weekday` / `weekly-retention-days` | `sat` / `30` | Weekly backup day, and how long it is kept |
@@ -61,6 +61,8 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail) |
 | `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
 | `keep-reports` | `30` | Delete this tool's reports older than N days. 0 = keep all |
+
+**CSV size (v1.12.0):** the compliance CSV (and the e-mail attachment) now has 25 columns: account_id, account_name, region, identifier, engine, type, global_role, status, not_yet_due, daily / weekly / monthly status, then daily_found, daily_expected, weekly_found, weekly_expected, monthly_found, monthly_expected (plain numbers), then yearly_status, yearly_found and yearly_expected when yearly is on, then latest_weekly, latest_monthly, last automated backup, retention_days, backup_plans, gaps and warnings. With an exceptions file, the exception columns are added at the end. Run with `--full-csv` to get every column (about 54); there is no conf setting for it. The HTML report's Download CSV picker still offers every column.
 
 All 45 settings, with allowed values: [the settings file](REFERENCE.md#the-settings-file-v171) in the reference, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
 
@@ -111,3 +113,4 @@ The two HTML pages are not hosted. GitHub shows their source, so download them a
 | v1.9.0 | 11 Dec 2026 | `email-latest-due`: the alert e-mail can list servers whose latest weekly / monthly backup is DUE, so the team knows what to rerun on a weekend. Faster, smaller HTML for many accounts: rows load as you scroll (`html-row-batch`), row details build when opened, the search waits for a typing pause, and the page data is packed |
 | v1.10.0 | 12 Dec 2026 | `email-latest-due` removed (an old conf line or `--email-latest-due` flag is ignored); recommended single Monday 6 AM IST full report with `--tolerance-days 2`, filter **Latest weekly** / **Latest monthly** for DUE or MISSED; shellcheck SC2015 fix |
 | v1.11.0 | 12 Dec 2026 | Alert e-mail starts with a "What to do" box of four fixed instruction lines; alert e-mail Due count tile (weekly / monthly breakdown); HTML Issue filter has one **Due** option for servers whose latest weekly or monthly slot is DUE, and the Latest weekly / monthly missed options are removed |
+| v1.12.0 | 15 Dec 2026 | Short default CSV (25 columns: account, server, status, schedule statuses with found / expected numbers, latest weekly / monthly, retention, backup plans, gaps, warnings); every column with `--full-csv`; "Global secondaries: daily only" shown only when a secondary or replica is not exempt; shipped `all-regions=no`; new Due wording and light purple Exception servers box in the alert e-mail; author line in the shell scripts |

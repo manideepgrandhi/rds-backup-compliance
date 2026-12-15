@@ -44,9 +44,9 @@
 
 Sample outputs from the mock fleet are in `samples/`, and screenshots are in `docs/`.
 
-## Usage examples (v1.11.0)
+## Usage examples (v1.12.0)
 
-Ready-to-copy commands for everyday jobs, each with a short sample of real output. Every sample was produced by running v1.11.0 against the test mock in `tests/mock/aws`, so the numbers come from the mock fleet. Accounts are fake: `111111111111` (profile `prod`), `222222222222` (`nonprod`) and `333333333333` (`dev`). The script folder is `/home/dba/rds-backup-compliance` on a jump box named `jumpbox-01`. Timestamps are IST; report file names use UTC. Long outputs are cut where you see `...`.
+Ready-to-copy commands for everyday jobs, each with a short sample of real output. Every sample was produced by running v1.12.0 against the test mock in `tests/mock/aws`, so the numbers come from the mock fleet. Accounts are fake: `111111111111` (profile `prod`), `222222222222` (`nonprod`) and `333333333333` (`dev`). The script folder is `/home/dba/rds-backup-compliance` on a jump box named `jumpbox-01`. Timestamps are IST; report file names use UTC. Long outputs are cut where you see `...`.
 
 ### 1. First run after unzip: edit the conf, check it, run
 
@@ -536,7 +536,7 @@ nonprod-shared (222222222222)  hr-aurora-pg          ap-south-1  aurora-postgres
 nonprod-shared (222222222222)  payroll-sqlserver     ap-south-1  sqlserver-se       monthly 10/12 missing Jul 2026, Oct 2026                                                  
 
 
-rds_backup_compliance_report.sh v1.11.0 · jumpbox-01 · 2026-12-14 06:00:00 IST
+rds_backup_compliance_report.sh v1.12.0 · jumpbox-01 · 2026-12-14 06:00:00 IST
 ```
 Attachments: `backup_compliance_2026-12-14.html` and `backup_compliance_2026-12-14.csv`.
 
@@ -619,6 +619,29 @@ A value outside 1-999999999 stops the run with exit code 1:
 ```
 
 Tip: the browser's own find (Ctrl+F) only finds servers already in the table; use the page's Search box, which looks at every server.
+
+### 15. A short CSV by default, every column with `--full-csv` (v1.12.0)
+
+The compliance CSV has 25 columns, so it opens in Excel without scrolling. It is also what the e-mail attaches.
+
+```bash
+./rds_backup_compliance_report.sh -P prod -r us-east-1 -F csv -o ./out
+```
+
+```text
+"account_id","account_name","region","identifier","engine","type","global_role","status","not_yet_due","daily_status","weekly_status","monthly_status","daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected","latest_weekly","latest_monthly","last_automated_ist","retention_days","backup_plans","gaps","warnings"
+"111111111111","prod-core","us-east-1","billing-aurora-mysql","aurora-mysql","cluster","primary","NON-COMPLIANT","","OK","FAIL","OK","7","7","3","4","12","12","OK","OK","2026-11-26 12:30 IST","7","prod-rds-plan / monthly-first-sun, prod-rds-plan / weekly-sat","weekly 3/4 missing Sat 14 Nov",""
+"111111111111","prod-core","us-east-1","fresh-pg","postgres","instance","primary","NOT YET DUE","daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027","DUE","DUE","DUE","5","5","0","0","0","0","DUE","DUE","2026-11-26 14:30 IST","7","prod-rds-plan / weekly-sat","",""
+"111111111111","prod-core","us-east-1","legacy-mysql","mysql","instance","primary","NON-COMPLIANT","","FAIL","OK","OK","5","7","4","4","12","12","OK","OK","2026-11-23 15:30 IST","7","prod-rds-plan / monthly-first-sun, prod-rds-plan / weekly-sat","daily: last automated 74h ago; daily 5/7 missing Tue 24 Nov, Wed 25 Nov",""
+```
+
+Every column (about 54: the found / expected / target numbers per schedule, retention, excess, PITR and so on) is still available:
+
+```bash
+./rds_backup_compliance_report.sh -P prod -r us-east-1 -F csv -o ./out --full-csv
+```
+
+With an exceptions file, the five exception columns (`exception`, `exception_reason`, `exception_expires`, `exception_flag`, `actual_status`) come last in both files. The HTML report's Download CSV picker always lists every column, whichever file the script wrote.
 
 ## v1.3.0
 
