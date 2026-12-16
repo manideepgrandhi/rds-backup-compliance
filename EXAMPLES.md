@@ -1069,3 +1069,38 @@ mv /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf \
 ```
 
 With only comments in the file, or no file (and no `--exceptions`), the report matches the pre-exceptions behaviour.
+
+### 7. Excuse only some backup types
+
+The 3rd field can name the backup types the exception covers: `daily`, `weekly`, `monthly`, `yearly`, comma-separated, or `all`. `all` (and the legacy `backup` / `patch,backup`) covers every backup, as before.
+
+```text
+# account_id | identifier         | scope   | expires    | reason
+111111111111 | crm-pg             | monthly | 2027-03-31 | Monthly plan not set up yet (CHG-3101)
+111111111111 | payments-aurora-pg | monthly | 2027-03-31 | Monthly copies pending vendor change (CHG-3110)
+111111111111 | legacy-mysql       | all     | 2027-03-31 | Decommission in Q1 (CHG-1234)
+```
+
+In this sample run `crm-pg` is excused for monthly only, but its daily backup failed, so it stays NON-COMPLIANT. `payments-aurora-pg` is excused for monthly and only monthly failed, so it is COMPLIANT (EXCEPTION). `legacy-mysql` has `all`, so its daily failure is excused as before.
+
+```bash
+./rds_backup_compliance_report.sh -F text -o '' --exceptions compliance_exceptions.conf 2>/dev/null | grep -E '^(Compliance|Resources)|^Exceptions|^  '
+```
+```text
+Compliance: 55% (6 of 11)
+Resources 11: compliant 6 (incl. 2 exceptions), non-compliant 5, not yet due 0, unknown 0
+Exceptions: 2 applied (counted as compliant)
+  111111111111 crm-pg until 2027-03-31, covers monthly only, actual NON-COMPLIANT, NOT EXCUSED (failing backup not covered): Monthly plan not set up yet (CHG-3101)
+  111111111111 legacy-mysql until 2027-03-31, covers all backups, actual NON-COMPLIANT: Decommission in Q1 (CHG-1234)
+  111111111111 payments-aurora-pg until 2027-03-31, covers monthly only, actual NON-COMPLIANT: Monthly copies pending vendor change (CHG-3110)
+```
+
+CSV (status and the exception columns at the end):
+```text
+identifier          status                  exception  actual_status
+crm-pg              NON-COMPLIANT           partial    NON-COMPLIANT
+legacy-mysql        COMPLIANT (EXCEPTION)   yes        NON-COMPLIANT
+payments-aurora-pg  COMPLIANT (EXCEPTION)   yes        NON-COMPLIANT
+```
+
+The alert e-mail lists `crm-pg` in the NON-COMPLIANT table, with `exception covers monthly only (until 2027-03-31)` added to What's missing, and marks it `NOT EXCUSED (failing backup not covered)` in the Exception servers box. A typed exception never excuses UNKNOWN.

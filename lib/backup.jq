@@ -397,9 +397,23 @@ def exc_counts($rows; $scope):
    unmatched: exc_unmatched($scope; $rows)};
 # exc_apply: add the exception columns to a row; an active exception (yes) sets status COMPLIANT and the evaluated
 # status is kept in actual_status. Expired entries change nothing (evaluated normally).
+# exc_covers: text for what the exception covers: "all backups" (no types named) or e.g. "monthly only", "weekly + monthly only".
+def exc_covers($e): if ($e.backup_types // null) == null then "all backups"
+  else (["daily","weekly","monthly","yearly"] | map(select(. as $t | $e.backup_types | index($t))) | join(" + ")) + " only" end;
+# exc_bad: the backup types that fail on this row (daily / weekly / monthly / yearly with st FAIL).
+def exc_bad: . as $r | ["daily","weekly","monthly","yearly"] | map(select(($r[.].st // "") == "FAIL"));
 def exc_apply:   # backup scope; status becomes COMPLIANT so every count, %, --fail-on-noncompliant and CSV include it
-  exc_eval(exc_find("backup"; .account_id; .identifier); .status == "COMPLIANT") as $v
-  | . + $v + {actual_status: .status} | if $v.exception == "yes" then .status = "COMPLIANT" else . end;
+  . as $row | exc_find("backup"; .account_id; .identifier) as $e
+  | exc_eval($e; .status == "COMPLIANT") as $v
+  | . + $v + {actual_status: .status}
+  | if $e == null then .
+    else . + {exception_covers: exc_covers($e)}
+    # typed exception: excused only when every failing backup type is covered (UNKNOWN or other failures are not excused)
+    | if $v.exception == "yes" and ($e.backup_types // null) != null and (.actual_status | IN("NON-COMPLIANT", "UNKNOWN"))
+         and ((exc_bad | length) == 0 or ([exc_bad[] | . as $t | $e.backup_types | index($t)] | any(. == null)))
+      then .exception = "partial" else . end
+    | if .exception == "yes" then .status = "COMPLIANT" else . end
+    end;
 # exc_label: status text for the CSV / text: "COMPLIANT (EXCEPTION)" for an applied exception.
 def exc_label: if .exception == "yes" then "COMPLIANT (EXCEPTION)" else .status end;
 # exc_cols: extra CSV columns when exceptions are on (none otherwise, so the CSV is unchanged without a file).
@@ -649,7 +663,8 @@ def pack:
       (if $t.exceptions then "", "Exceptions: \($t.exceptions.applied) applied (counted as compliant)"
           + (if $t.exceptions.attention > 0 then "; expiring soon or no longer needed: \($t.exceptions.attention)" else "" end)
           + (if $t.exceptions.expired > 0 then "; expired: \($t.exceptions.expired)" else "" end),
-         ($R[] | select(.exception != "no") | "  \(.account_id) \(.identifier) until \(.exception_expires), actual \(.actual_status)"
+         ($R[] | select(.exception != "no") | "  \(.account_id) \(.identifier) until \(.exception_expires), \(if .exception_covers then "covers \(.exception_covers), " else "" end)actual \(.actual_status)"
+            + (if .exception == "partial" then ", NOT EXCUSED (failing backup not covered)" else "" end)
             + (if .exception == "expired" then ", EXPIRED (evaluated normally)" elif .exception_flag != "" then " [\(.exception_flag)]" else "" end) + ": \(.exception_reason)"),
          ($t.exceptions.unmatched[] | "  line \(.line): \(.account) \(.identifier) matched no server") else empty end),
       (if any($D.regions[]; .status == "error") then "", "Region errors:", ($D.regions[] | select(.status == "error") | "  \(.account) \(.region): \(.errors | join("; "))") else empty end)

@@ -494,12 +494,22 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments on
         # scope: lower case, no spaces, only patch / backup, each at most once
         scope="${scope,,}"; scope="${scope//[[:space:]]/}"; IFS=',' read -r -a sc <<<"$scope"
         (( ${#sc[@]} )) || die 1 "Exceptions $f:$n: scope must be patch, backup or patch,backup"
-        k=""; for s in "${sc[@]}"; do
-            [[ "$s" == patch || "$s" == backup ]] || die 1 "Exceptions $f:$n: scope must be patch, backup or patch,backup (got '$scope')"
-            [[ ",$k," == *",$s,"* ]] && die 1 "Exceptions $f:$n: scope lists '$s' twice"
-            k+="${k:+,}$s"
+        k=""; types=""; hasbk=0
+        for s in "${sc[@]}"; do
+            # backup types: daily / weekly / monthly / yearly (or all) in the scope field = backup scope; a type list covers only those types
+            case "$s" in
+                daily|weekly|monthly|yearly)
+                    [[ ",$types," == *",$s,"* ]] && die 1 "Exceptions $f:$n: scope lists '$s' twice"
+                    types+="${types:+,}$s"; s=backup ;;
+                backup|all) hasbk=1; s=backup ;;
+            esac
+            [[ "$s" == patch || "$s" == backup ]] || die 1 "Exceptions $f:$n: scope must be patch, backup, patch,backup, all, or backup types daily, weekly, monthly, yearly (got '$scope')"
+            if [[ ",$k," == *",$s,"* ]]; then
+                [[ "$s" == backup && -n "$types" ]] || die 1 "Exceptions $f:$n: scope lists '$s' twice"
+            else k+="${k:+,}$s"; fi
         done
         scope="$k"
+        (( hasbk )) && types=""   # backup (or patch,backup) = all backup types
         # expires: mandatory YYYY-MM-DD that is a real calendar date (leap years checked)
         [[ "$exp" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]] || die 1 "Exceptions $f:$n: expires must be a date YYYY-MM-DD (got '$exp'); an expiry date is mandatory"
         y=$((10#${BASH_REMATCH[1]})); m=$((10#${BASH_REMATCH[2]})); d=$((10#${BASH_REMATCH[3]}))
@@ -508,11 +518,13 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments on
         (( m >= 1 && m <= 12 && d >= 1 && d <= dim && y >= 2000 )) || die 1 "Exceptions $f:$n: expires '$exp' is not a valid date"
         # the same account + identifier (any case) may appear only once per scope
         for s in "${sc[@]}"; do
+            case "$s" in daily|weekly|monthly|yearly|all) s=backup ;; esac
             k="$acct|${id,,}|$s"
+            [[ "${seen[$k]:-}" == "$n" ]] && continue   # same line, e.g. weekly,monthly
             [[ -n "${seen[$k]:-}" ]] && die 1 "Exceptions $f:$n: duplicate entry for $acct $id ($s), already on line ${seen[$k]}"
             seen[$k]=$n
         done
-        tsv+="$n"$'\t'"$acct"$'\t'"$id"$'\t'"$scope"$'\t'"$exp"$'\t'"$reason"$'\n'
+        tsv+="$n"$'\t'"$acct"$'\t'"$id"$'\t'"$scope"$'\t'"$exp"$'\t'"$types"$'\t'"$reason"$'\n'
     done <"$f"
     EXC_PATH="$f"
     # Comments and blanks only (or a shipped file with the example still commented): feature off,
@@ -523,7 +535,7 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments on
     fi
     # tab-separated lines -> JSON array [{line, account, identifier, scopes, expires, reason}]
     EXC_JSON="$(printf '%s' "$tsv" | jq -Rcs 'split("\n") | map(select(. != "") | split("\t")
-        | {line: (.[0] | tonumber), account: .[1], identifier: .[2], scopes: (.[3] | split(",")), expires: .[4], reason: (.[5:] | join(" "))})' | tr -d '\r')" \
+        | {line: (.[0] | tonumber), account: .[1], identifier: .[2], scopes: (.[3] | split(",")), expires: .[4], backup_types: (if .[5] == "" then null else (.[5] | split(",")) end), reason: (.[6:] | join(" "))})' | tr -d '\r')" \
         || die 1 "Exceptions $f: cannot convert the entries (jq)"
     return 0
 }

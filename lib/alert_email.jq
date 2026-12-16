@@ -22,7 +22,8 @@ def as_fail($kind):
      missing: ((.errors // []) | join("; "))}
   else
     {account: lab, server: (.identifier // ""), region: (.region // ""),
-     engine: (.engine // ""), missing: (.gaps // "")}
+     engine: (.engine // ""),
+     missing: ((.gaps // "") + (if .exception == "partial" then "; exception covers \(.exception_covers) (until \(.exception_expires)): \(.exception_reason)" else "" end))}
   end;
 # ---- "What to do" box (always shown, no counts, no new setting) ----
 # Four fixed instruction lines, the same on every run whatever the server statuses.
@@ -100,8 +101,10 @@ def exc_flag:
   if .exception == "expired" then ", EXPIRED (evaluated normally)"
   elif (.exception_flag // "") != "" then " [\(.exception_flag)]"
   else "" end;
+def exc_cov: if .exception_covers then "covers \(.exception_covers), " else "" end;
+def exc_part: if .exception == "partial" then ", NOT EXCUSED (failing backup not covered)" else "" end;
 def exc_line:
-  "\(lab) \(.identifier) until \(.exception_expires), actual \(.actual_status)\(exc_flag): \(.exception_reason)";
+  "\(lab) \(.identifier) until \(.exception_expires), \(exc_cov)actual \(.actual_status)\(exc_part)\(exc_flag): \(.exception_reason)";
 def exc_counts_line:
   .totals.exceptions as $e
   | "\($e.applied) applied (counted as compliant)"
@@ -127,7 +130,7 @@ def html_exc_flag:
   elif (.exception_flag // "") != "" then " " + exc_badge("#fff3c4"; "#7a5200"; "#f0d58c"; "[\(.exception_flag)]")
   else "" end;
 def html_exc_line:
-  "<b style=\"color:#5b2d91;\">\("\(lab) \(.identifier)" | @html)</b> until \(.exception_expires), actual \(.actual_status | @html)\(html_exc_flag): \(.exception_reason | @html)";
+  "<b style=\"color:#5b2d91;\">\("\(lab) \(.identifier)" | @html)</b> until \(.exception_expires), \(exc_cov | @html)actual \(.actual_status | @html)\(if .exception == "partial" then ", " + exc_badge("#fdecea"; "#b3261e"; "#f5c2bd"; "NOT EXCUSED (failing backup not covered)") else "" end)\(html_exc_flag): \(.exception_reason | @html)";
 def html_exc:
   if exc_on | not then "" else
     exc_items as $xs

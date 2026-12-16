@@ -207,7 +207,7 @@ footer{color:var(--mute);font-size:13.5px;text-align:center;padding:6px 20px 28p
    <div class="card"><h2><span class="n">5</span>Compliance exception (optional)</h2>
     <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="e_on"> Add this line to <code class="k">compliance_exceptions.conf</code></label>
     <div class="f2" style="margin-top:8px">
-     <label class="fl">Scope<select id="e_scope"><option value="backup">backup</option><option value="patch,backup">patch,backup</option><option value="patch">patch (not used by this script)</option></select></label>
+     <label class="fl">Scope<select id="e_scope"><option value="backup">backup</option><option value="patch,backup">patch,backup</option><option value="patch">patch (not used by this script)</option><option value="all">all (every backup)</option><option value="daily">daily</option><option value="weekly">weekly</option><option value="monthly">monthly</option><option value="yearly">yearly</option><option value="weekly,monthly">weekly,monthly</option><option value="patch,monthly">patch,monthly</option></select></label>
      <label class="fl"><b style="color:var(--ink)">Expires (mandatory, last valid day, UTC)</b><input type="date" id="e_exp"></label>
      <label class="fl full">Reason<input id="e_reason" value="CHG-1234 vendor migration, owner dba-team"></label>
     </div>
@@ -516,11 +516,24 @@ function excLeft(expires, now){ return isoToDay(expires) - dayOf(now); }
 function applyException(row, exc, now){
   var out = Object.assign({}, row, { exception: "no", exception_reason: "", exception_expires: "", exception_flag: "", actual_status: row.status });
   if (!exc || exc.account !== row.account_id || exc.identifier.toLowerCase() !== row.identifier.toLowerCase() || exc.scopes.indexOf("backup") < 0) return out;
+  var types = exc.backup_types || null;
   var d = excLeft(exc.expires, now), ok = row.status === "COMPLIANT";
   out.exception = d < 0 ? "expired" : "yes"; out.exception_reason = exc.reason; out.exception_expires = exc.expires; out.exception_left = d;
   out.exception_flag = d < 0 ? "exception expired" : [ok ? "no longer needed" : null, d <= 14 ? "expiring soon" : null].filter(Boolean).join(", ");
+  if (out.exception !== "no") out.exception_covers = types ? ["daily", "weekly", "monthly", "yearly"].filter(function(t){ return types.indexOf(t) >= 0; }).join(" + ") + " only" : "all backups";
+  if (out.exception === "yes" && types && (row.status === "NON-COMPLIANT" || row.status === "UNKNOWN")) {
+    var bad = ["daily", "weekly", "monthly", "yearly"].filter(function(t){ return row[t] && row[t].st === "FAIL"; });
+    if (!bad.length || bad.some(function(t){ return types.indexOf(t) < 0; })) out.exception = "partial";
+  }
   if (out.exception === "yes") out.status = "COMPLIANT";
   return out;
+}
+/* scope field -> {scopes, backup_types}: all / backup / patch,backup = every backup; daily..yearly (comma list) = those types; patch,<types> too */
+function excScopeParse(sc){
+  var parts = sc.split(","), types = [], all = false, scopes = [];
+  parts.forEach(function(p){ if (["daily","weekly","monthly","yearly"].indexOf(p) >= 0) types.push(p); else if (p === "all" || p === "backup") all = true; else if (p === "patch") scopes.push("patch"); });
+  if (all || types.length) scopes.push("backup");
+  return { scopes: scopes, backup_types: (all || !types.length) ? null : types };
 }
 
 /* ---- simulator world: what exists in AWS for the cluster -> a resource document (collect.jq format) ---- */
@@ -934,7 +947,8 @@ function render(){
   var cfg = pc.cfg, res = buildResource(S, now), row0 = evaluate(res, cfg, now);
   var exc = null;
   if (S.excOn) { if (!S.excExpires) { right.innerHTML = '<div class="err"><b>The script refuses this exceptions file:</b><pre>line 1: expires is mandatory (YYYY-MM-DD)</pre></div>'; return; }
-    exc = { account: "111111111111", identifier: S.id, scopes: S.excScope.split(","), expires: S.excExpires, reason: S.excReason }; }
+    var sp = excScopeParse(S.excScope);
+    exc = { account: "111111111111", identifier: S.id, scopes: sp.scopes, expires: S.excExpires, reason: S.excReason, backup_types: sp.backup_types }; }
   var row = applyException(row0, exc, now);
   var final = row.status, shown = final === "COMPLIANT" && row.exception === "yes" ? "COMPLIANT (EXCEPTION)" : final;
   /* sticky bar */
@@ -967,6 +981,7 @@ function render(){
   if (row.exception !== "no") {
     var ex = '<div class="exbox">';
     if (row.exception === "yes") ex += '<b>Exception applied.</b> The line (expires ' + esc(row.exception_expires) + ', ' + row.exception_left + ' day' + (row.exception_left === 1 ? "" : "s") + ' left) makes the cluster show as <b>COMPLIANT (EXCEPTION)</b> and count as compliant in every %. The real status <b>' + esc(row0.status) + '</b> is kept as <code class="k">actual_status</code>.' + (row.exception_flag ? ' Flags: <b>' + esc(row.exception_flag) + '</b>' + (row.exception_flag.indexOf("no longer needed") >= 0 ? " (the cluster is compliant on its own)" : "") + "." : "");
+    else if (row.exception === "partial") ex += '<b>Exception not applied (NOT EXCUSED).</b> The line (expires ' + esc(row.exception_expires) + ') covers <b>' + esc(row.exception_covers) + '</b>, but a backup it does not cover is failing (or the status is UNKNOWN). The cluster stays <b>' + esc(row0.status) + '</b> and counts as non-compliant; the exception column says <code class="k">partial</code>.';
     else ex += '<b>Exception expired</b> on ' + esc(row.exception_expires) + ' (the last valid day was ' + (-row.exception_left) + ' day' + (row.exception_left === -1 ? "" : "s") + ' ago). It is ignored: the cluster is evaluated normally, and flagged <b>exception expired</b>.';
     ov += ex + '</div>';
   } else if (S.excOn) {
@@ -1167,7 +1182,7 @@ var REF_GROUPS = [
   { k: "save-data", def: "no", kind: "ops", what: "<code>yes</code> = also save the raw data of each account as <code>rds_backup_&lt;account&gt;_&lt;date&gt;.json</code> in the output folder, so several accounts can be combined later with <code>--merge</code> (offline, no AWS calls).",
     accepts: BOOL, flag: "<code>--save-data [FILE]</code> (sets yes)" },
   { k: "exceptions", def: "(empty)", kind: "status", what: "The compliance-exceptions file: servers you know are non-compliant and have approved for a limited time. They show COMPLIANT (EXCEPTION) and count as compliant until the expiry date; the real status is kept as <code>actual_status</code>. Empty = <code>compliance_exceptions.conf</code> next to the script (shipped; comments only = off).",
-    accepts: "A file path (a leading <code>~</code> is expanded). Each line: <code>account_id | identifier | scope | expires | reason</code>; account 12 digits, identifier exact (no wildcards), scope patch / backup / patch,backup, expires a real date <code>YYYY-MM-DD</code> (UTC, last valid day), all five fields required. Any bad line stops the run (exit 1) and names the line.", flag: "<code>--exceptions FILE</code>", tryw: "Step 5 (Compliance exception) in the simulator." }
+    accepts: "A file path (a leading <code>~</code> is expanded). Each line: <code>account_id | identifier | scope | expires | reason</code>; account 12 digits, identifier exact (no wildcards), scope <code>all</code> (every backup) or backup types <code>daily</code> / <code>weekly</code> / <code>monthly</code> / <code>yearly</code> (comma-separated; only failures of those backups are excused, the server stays NON-COMPLIANT otherwise), legacy backup / patch,backup = all, patch = ignored, expires a real date <code>YYYY-MM-DD</code> (UTC, last valid day), all five fields required. Any bad line stops the run (exit 1) and names the line.", flag: "<code>--exceptions FILE</code>", tryw: "Step 5 (Compliance exception) in the simulator." }
  ]}
 ];
 
