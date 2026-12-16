@@ -15,6 +15,7 @@ MOCK_ALIAS / MOCK_ALIAS_DENY: override or deny iam list-account-aliases (v1.5.2 
 MOCK_EXTRA=shop_rerun: adds prod us-east-1 shop-aurora-mysql (v1.8.0 check-mode counts): the last Saturday's weekly point is missing and an
                on-demand weekly point (30 d retention) was taken 49 h after it (the Monday). The default fleet is unchanged without it.
 MOCK_EXTRA=due_rules: adds prod us-east-1 dec11-pg, twodays-pg, dec11-noweekly-pg and oldnoweekly-pg. MOCK_EXTRA=today_new: adds prod us-east-1 today-pg (an instance created at midnight UTC today, so it is too new for today's weekly / monthly slot).
+MOCK_EXTRA=exc_types: adds prod us-east-1 crm-pg (daily failing), payments-aurora-pg (monthly failing) and inventory-mysql (weekly + monthly failing).
 """
 import json, os, sys
 from datetime import datetime, timedelta, timezone
@@ -109,6 +110,12 @@ if os.environ.get("MOCK_EXTRA") == "due_rules":   # Due / NOT YET DUE rules: new
         ("us-east-1", "twodays-pg", "instance", "postgres", "16.4", 2, 7, 30, 3, "all", "all", 0, None, None, []),      # 2 days old, dailies fine
         ("us-east-1", "dec11-noweekly-pg", "instance", "postgres", "16.4", 4, 7, 30, 3, [], "all", 0, None, None, []),  # created 11 Dec (run 15 Dec), no weekly plan
         ("us-east-1", "oldnoweekly-pg", "instance", "postgres", "16.4", 900, 7, 30, 3, [], "all", 0, None, None, []),   # old server with no weekly points
+    ]
+if os.environ.get("MOCK_EXTRA") == "exc_types":   # exception backup-type scenarios
+    FLEET["111111111111"] += [
+        ("us-east-1", "crm-pg", "instance", "postgres", "16.4", 900, 7, 7, 74, "all", "all", 0, None, None, []),          # daily failing only
+        ("us-east-1", "payments-aurora-pg", "cluster", "aurora-postgresql", "15.8", 900, 7, 7, 5, "all", [], 0, None, None, []),  # monthly failing only
+        ("us-east-1", "inventory-mysql", "instance", "mysql", "8.0.39", 900, 7, 7, 5, [0, 2, 3], [], 0, None, None, []),     # weekly + monthly failing
     ]
 rows = [] if SCEN == "empty" else [r for r in FLEET[acct] if r[0] == region]
 

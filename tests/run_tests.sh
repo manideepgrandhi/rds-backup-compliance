@@ -604,7 +604,7 @@ xbad() { local name="$1" want="$2" line="$3"; printf '# header\n111111111111 | g
 xbad exc_missing 'missing field' '111111111111 | db1 | backup |  | r'
 xbad exc_fields 'expected 5 fields' '111111111111 | db1 | backup | 2027-01-01'
 xbad exc_acct 'account_id must be 12 digits' '1111111111x1 | db1 | backup | 2027-01-01 | r'
-xbad exc_scope 'scope must be patch, backup or patch,backup' '111111111111 | db1 | backups | 2027-01-01 | r'
+xbad exc_scope 'scope must be patch, backup, patch,backup, all, or backup types' '111111111111 | db1 | backups | 2027-01-01 | r'
 xbad exc_date 'is not a valid date' '111111111111 | db1 | backup | 2027-02-29 | r'
 xbad exc_date2 'expires must be a date YYYY-MM-DD' '111111111111 | db1 | backup | 01-01-2027 | r'
 xbad exc_glob 'is not a DB instance / cluster identifier' '111111111111 | * | backup | 2027-01-01 | r'
@@ -648,6 +648,53 @@ if command -v node >/dev/null 2>&1 && [[ -x "${CHROME:-/usr/bin/google-chrome}" 
     res="$(node "$HERE/browser_check.js" "$EH" 2>&1)"; rc=$?
     chk "browser: existing checks still pass on a report with exceptions ${res:0:300}" test "$rc" -eq 0
 else echo "  skip exceptions browser check (node + puppeteer-core on NODE_PATH + Chrome not found)"; fi
+# exception backup types: the 3rd field can name daily / weekly / monthly / yearly (comma list) or all;
+# legacy backup / patch,backup = all. Only failures of covered types are excused.
+export RDS_BCR_EXC_NOW="$FAKE_NOW"
+XT="$OUT/xtypes"; mkdir -p "$XT"
+cat >"$XT/types.conf" <<'CONF'
+111111111111 | crm-pg             | monthly | 2027-03-31 | Monthly plan not set up yet (CHG-3101)
+111111111111 | payments-aurora-pg | monthly | 2027-03-31 | Monthly copies pending vendor change (CHG-3110)
+111111111111 | legacy-mysql       | all     | 2027-03-31 | Decommission in Q1 (CHG-1234)
+CONF
+xrun() { local name="$1" exp="$2"; shift 2; MOCK_EXTRA=exc_types t "$name" "$exp" fleet -P prod -A "$@"; }
+xrun xt_json 0 -F json --exceptions "$XT/types.conf"
+XJ="$OUT/xt_json.out"
+xrow() { jq -e --arg i "$1" ".rows[] | select(.identifier == \$i) | $2" "$XJ" >/dev/null 2>&1 && ok "xtypes $1: $2" || bad "xtypes $1: $2 (got $(jq -c --arg i "$1" '.rows[] | select(.identifier == $i) | {status, actual_status, exception, exception_covers}' "$XJ"))"; }
+xrow crm-pg '.status == "NON-COMPLIANT" and .exception == "partial" and .exception_covers == "monthly only" and .actual_status == "NON-COMPLIANT"'
+xrow payments-aurora-pg '.status == "COMPLIANT" and .exception == "yes" and .exception_covers == "monthly only" and .actual_status == "NON-COMPLIANT"'
+xrow legacy-mysql '.status == "COMPLIANT" and .exception == "yes" and .exception_covers == "all backups"'
+jqt xt_json '.totals | .non_compliant == 5 and .exceptions.applied == 2 and .compliance.pct == 55' "$XJ"
+xrun xt_fail5 5 -F json --fail-on-noncompliant --exceptions "$XT/types.conf"
+# legacy spellings and comma lists: weekly,monthly covers inventory-mysql (weekly + monthly failing); patch,monthly = monthly
+printf '111111111111 | inventory-mysql | weekly,monthly | 2027-03-31 | r\n111111111111 | payments-aurora-pg | patch,monthly | 2027-03-31 | r\n111111111111 | legacy-mysql | patch,backup | 2027-03-31 | r\n111111111111 | crm-pg | backup | 2027-03-31 | r\n' >"$XT/combo.conf"
+xrun xt_combo 0 -F json --exceptions "$XT/combo.conf"
+for i in inventory-mysql payments-aurora-pg legacy-mysql crm-pg; do jq -e --arg i "$i" '.rows[] | select(.identifier == $i) | .exception == "yes" and .status == "COMPLIANT"' "$OUT/xt_combo.out" >/dev/null && ok "xtypes combo $i excused" || bad "xtypes combo $i excused"; done
+jq -e '.rows[] | select(.identifier == "inventory-mysql") | .exception_covers == "weekly + monthly only"' "$OUT/xt_combo.out" >/dev/null && ok "xtypes covers: weekly + monthly only" || bad "xtypes covers: weekly + monthly only"
+# a typed exception does not excuse a weekly failure it does not cover
+printf '111111111111 | inventory-mysql | monthly | 2027-03-31 | r\n' >"$XT/inv.conf"
+xrun xt_inv 0 -F json --exceptions "$XT/inv.conf"
+jq -e '.rows[] | select(.identifier == "inventory-mysql") | .exception == "partial" and .status == "NON-COMPLIANT"' "$OUT/xt_inv.out" >/dev/null && ok "xtypes: monthly-only exception, weekly failing -> not excused" || bad "xtypes: monthly-only exception, weekly failing -> not excused"
+# a typed exception never excuses UNKNOWN
+MOCK_EXTRA=exc_types MOCK_SCENARIO=backupdeny t xt_unknown 0 fleet -P prod -A -F json --exceptions "$XT/types.conf"
+jq -e '[.rows[] | select(.actual_status == "UNKNOWN" and .exception != "no")] | length == 0 or all(.[]; .exception != "yes" and .status == "UNKNOWN")' "$OUT/xt_unknown.out" >/dev/null && ok "xtypes: UNKNOWN not excused by a typed exception" || bad "xtypes: UNKNOWN not excused by a typed exception"
+# outputs: CSV status / exception column, text, e-mail (HTML + plain text)
+xrun xt_csv 0 -F csv --exceptions "$XT/types.conf"
+chk "xtypes csv: crm-pg NON-COMPLIANT with exception partial" python3 -c 'import csv,sys; r=[x for x in csv.DictReader(open(sys.argv[1],encoding="utf-8-sig")) if x["identifier"]=="crm-pg"][0]; assert r["status"]=="NON-COMPLIANT" and r["exception"]=="partial", r' "$OUT/xt_csv.out"
+xrun xt_html 0 -F html -o "$XT/html" --exceptions "$XT/types.conf"
+XH="$(ls "$XT"/html/*.html | head -1)"
+chk "xtypes html: covers in page data" bash -c 'python3 "$1" "$2" | jq -e "[.rows[] | select(.exception_covers == \"monthly only\") | .identifier] | sort == [\"crm-pg\", \"payments-aurora-pg\"]" >/dev/null' _ "$HERE/page_data.py" "$XH"
+xrun xt_txt 0 -F txt -o '' --exceptions "$XT/types.conf"
+has xt_txt out 'crm-pg until 2027-03-31, covers monthly only, actual NON-COMPLIANT, NOT EXCUSED \(failing backup not covered\)'
+has xt_txt out 'legacy-mysql until 2027-03-31, covers all backups, actual NON-COMPLIANT'
+# validation of the new values
+xbad xt_bad_type 'scope must be' '111111111111 | db1 | hourly | 2027-01-01 | r'
+xbad xt_dup_type "scope lists 'monthly' twice" '111111111111 | db1 | monthly,monthly | 2027-01-01 | r'
+xbad xt_dup_all "scope lists 'backup' twice" '111111111111 | db1 | all,all | 2027-01-01 | r'
+xbad xt_dup_legacy 'duplicate entry for 111111111111 GOOD-db \(backup\), already on line 2' '111111111111 | GOOD-db | monthly | 2027-01-01 | r'
+xbad xt_dup_types 'duplicate entry for 111111111111 good-db \(backup\), already on line 2' '111111111111 | good-db | weekly | 2027-01-01 | r'
+printf '111111111111 | db1 | weekly, monthly | 2027-01-01 | spaces ok\n' >"$XT/spaces.conf"
+t xt_spaces 0 fleet -P prod -r us-east-1 -F json --exceptions "$XT/spaces.conf"
 unset RDS_BCR_EXC_NOW
 
 echo "== browser"
@@ -927,17 +974,17 @@ export RDS_BCR_EXC_NOW=1791000000
 em em_exc_list mailx 0 fleet -P prod -A -F json --exceptions "$EX/ok.conf" "${A2[@]}"
 has em_exc_list.cap body '^Exception servers \(4\):$'
 has em_exc_list.cap body '3 applied \(counted as compliant\); expiring soon or no longer needed: 2; expired: 1'
-has em_exc_list.cap body 'legacy-mysql until 2027-03-31, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
-has em_exc_list.cap body 'orders-aurora-pg15 until 2027-01-01, actual COMPLIANT \[no longer needed\]: <b>Old</b> migration window'
-has em_exc_list.cap body 'reports-pg until 2026-10-03, actual NON-COMPLIANT \[expiring soon\]: Vendor app freeze \| ticket A\|B'
-has em_exc_list.cap body 'shop-dr-mysql until 2026-10-02, actual .*, EXPIRED \(evaluated normally\): =DR rebuild'
+has em_exc_list.cap body 'legacy-mysql until 2027-03-31, covers all backups, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
+has em_exc_list.cap body 'orders-aurora-pg15 until 2027-01-01, covers all backups, actual COMPLIANT \[no longer needed\]: <b>Old</b> migration window'
+has em_exc_list.cap body 'reports-pg until 2026-10-03, covers all backups, actual NON-COMPLIANT \[expiring soon\]: Vendor app freeze \| ticket A\|B'
+has em_exc_list.cap body 'shop-dr-mysql until 2026-10-02, covers all backups, actual .*, EXPIRED \(evaluated normally\): =DR rebuild'
 has em_exc_list.cap body 'line 7: 111111111111 gone-db matched no server'
 chk "exc list sits above the NON-COMPLIANT table (text)" python3 -c "t=open('$OUT/em_exc_list.cap.body',encoding='utf-8').read(); a=t.find('Exception servers'); b=t.find('NON-COMPLIANT servers'); assert a>=0 and b>a, (a,b)"
 hasnt em_mailx.cap body 'Exception servers'
 em em_exc_html sendmail 0 fleet -P prod -A -F json --exceptions "$EX/ok.conf" "${A2[@]}"
 has em_exc_html.cap body 'Exception servers \(4\)'
 has em_exc_html.cap body '3 applied \(counted as compliant\); expiring soon or no longer needed: 2; expired: 1'
-has em_exc_html.cap body 'legacy-mysql until 2027-03-31, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
+has em_exc_html.cap body 'legacy-mysql until 2027-03-31, covers all backups, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
 has em_exc_html.cap body '&lt;b&gt;Old&lt;/b&gt; migration window'
 has em_exc_html.cap body 'line 7: 111111111111 gone-db matched no server'
 chk "HTML part escapes <b> in the exception reason (text fallback may keep it)" python3 -c "
