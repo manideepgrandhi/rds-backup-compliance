@@ -111,7 +111,7 @@ const VARIANTS = [
   eq(rs['sat-miss-mon-rerun'].status, 'NON-COMPLIANT', 'script: schedule mode still fails the Monday re-run (+2 days is outside tolerance-days=1)');
   eq(row(by['sat-miss-mon-rerun'], sc).status, 'NON-COMPLIANT', 'simulator: schedule mode still fails the Monday re-run');
   eq(rc['monthly-catch-up'].monthly.have, 12, 'script: counts, monthly catch-up counts'); eq(row(by['monthly-catch-up'], cc).monthly.have, 12, 'simulator: counts, monthly catch-up counts');
-  eq(rc['young-10d'].status, 'NOT YET DUE', 'script: counts, young cluster NOT YET DUE'); eq(row(by['young-10d'], cc).status, 'NOT YET DUE', 'simulator: counts, young cluster NOT YET DUE');
+  eq(rc['young-10d'].status, 'COMPLIANT', 'script: counts, young cluster COMPLIANT (owes backups, all found)'); eq(row(by['young-10d'], cc).status, 'COMPLIANT', 'simulator: counts, young cluster COMPLIANT (owes backups, all found)');
   states.forEach(s => { compare('named-counts ' + s.id, rc[s.id], row(by[s.id], cc)); compare('named-schedule ' + s.id, rs[s.id], row(by[s.id], sc)); });
 }
 // 2) window edges: one weekly / monthly point exactly on, and one day outside, each counted window (and creation dates around a whole week / month)

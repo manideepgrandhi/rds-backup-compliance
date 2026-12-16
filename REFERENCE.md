@@ -89,7 +89,7 @@ AWS Backup recovery points are classified by their retention, which is CreationD
 
 - **Ignored in `counts` mode:** `weekly-weekday`, `monthly-rule` and `tolerance-days`. They stay required in the conf so one file works in both modes.
 - **Unchanged in `counts` mode:** the retention checks (`retention mismatch`, excess backups, holds more than retention, points outside `weekly-days` / `monthly-days` not counted), replica and global-secondary rules, `replica-exempt-engines`, exceptions, `--merge` (the mode is applied when the report is made, so saved data works in either mode) and the e-mail summary.
-- **Young servers stay NOT YET DUE.** A server expects only what its age allows: whole closed days for daily, whole weeks since creation for weekly (at most the target) and whole months since the month it was created, not counting the current one, for monthly. A server that has all of that but not the full target shows `2/2 so far (target 4)` and `weekly full on 20 Dec 2026`; one that is missing some of it is NON-COMPLIANT.
+- **Young servers are COMPLIANT once they owe backups and have them all.** A server expects only what its age allows: whole closed days for daily, whole weeks since creation for weekly (at most the target) and whole months since the month it was created, not counting the current one, for monthly. A server that has all of that but not the full target shows `2/2 so far (target 4)` and `weekly full on 20 Dec 2026`; one that is missing some of it is NON-COMPLIANT.
 - **Gaps** name the window instead of dates: `weekly 3/4 in last 30d`, `daily 6/7 in last 7d`, `monthly 11/12 in last 12 months`. The CSV and JSON `missing` fields are empty in `counts` mode.
 - **Weekly window.** Days are UTC dates, today included; 30 days always holds at least four Saturdays, so a healthy Saturday job reads 4/4 on any day.
 - **Monthly caveat.** The retention of the monthly point limits what can be counted: with `monthly=12` and a 365-day retention, the point of 12 months ago expires a few days before a first-Sunday that moved later in the calendar is due, so a healthy server can read `11/12` for a few days a year (for example 3 Feb 2027). Schedule mode shows the same thing on those days. Keep monthly points a little longer than a year, or use `monthly=11`.
@@ -133,7 +133,7 @@ How the role of each resource is decided:
 |---|---|
 | COMPLIANT | All applicable checks pass. |
 | NON-COMPLIANT | At least one check fails. The **Gaps** column says which and lists the missing dates, for example `weekly 4/5 missing Sat 24 Oct`. |
-| NOT YET DUE | The resource is too new to have the full set, and it has a backup for every scheduled date since it was created. The `not_yet_due` column says when each check will be full, for example `daily full on 02 Nov 2026`. |
+| NOT YET DUE | No backup is owed yet: nothing was expected so far (about the first day after creation). A new server that already owes backups and has them all is COMPLIANT, even while still building up. The `not_yet_due` column says when each check will be full, for example `daily full on 02 Nov 2026`. |
 | UNKNOWN | A needed call was denied or failed, for example `backup:ListRecoveryPointsByBackupVault`. |
 
 ## Outputs

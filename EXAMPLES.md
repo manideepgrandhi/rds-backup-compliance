@@ -158,8 +158,8 @@ echo $?
 ```text
 RDS backup compliance - account prod-payments (111111111111)
 Generated 2026-11-18 02:42 UTC / 2026-11-18 08:12 IST
-Compliance: 25% (1 of 4), 2 not yet due not counted
-Resources 6: compliant 1, non-compliant 3, not yet due 2, unknown 0
+Compliance: 50% (3 of 6)
+Resources 6: compliant 3, non-compliant 3, not yet due 0, unknown 0
 
 IDENTIFIER	STATUS	GAPS
 billing-aurora-mysql	NON-COMPLIANT	weekly 3/4 missing Sat 07 Nov
@@ -255,7 +255,7 @@ E-mail: to dba-team@example.com oncall@example.com when NON-COMPLIANT or AWS err
   mail command: /home/dba/bin/sendmail (HTML body with a text fallback; attaches the HTML report and the compliance CSV)
 
 2026-11-18 08:12:44 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] TEST e-mail from jumpbox-01
-2026-11-18 08:12:45 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 25% compliant
+2026-11-18 08:12:45 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 50% compliant
 2026-11-18 08:12:46 [INFO] E-mail: not sent (alert-on=noncompliant and everything is compliant)
 2026-11-18 08:12:47 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] COMPLIANT: 0 non-compliant of 1, 100% compliant
 ```
@@ -263,7 +263,7 @@ The NON-COMPLIANT e-mail (plain-text fallback; the HTML body has the same facts 
 ```text
 From: rds-reports@example.com
 To: dba-team@example.com,oncall@example.com
-Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 25% compliant
+Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 50% compliant
 
 What to do:
   Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter.
@@ -272,15 +272,15 @@ What to do:
   Manual RDS snapshots don't count; use on-demand AWS Backup only.
 
 RDS backup compliance: NON-COMPLIANT
-3 non-compliant of 6 servers, 25% compliant
+3 non-compliant of 6 servers, 50% compliant
 
 Accounts: prod-payments (111111111111)
 Resources: 6
-Compliant: 1
+Compliant: 3
 Non-compliant: 3
-Not yet due: 2
+Not yet due: 0
 Unknown: 0
-Compliance: 25% (1 of 4; not yet due not counted)
+Compliance: 50% (3 of 6; not yet due not counted)
 
 NON-COMPLIANT servers (3):
 
@@ -293,6 +293,56 @@ prod-payments (111111111111)  reports-pg            us-east-1  postgres      dai
 rds_backup_compliance_report.sh v1.7.2 · jumpbox-01 · 2026-11-18 08:12:44 IST
 ```
 The test e-mail body: `Test e-mail from rds_backup_compliance_report.sh v1.7.2 on jumpbox-01 at 2026-11-18 08:12:44 IST. No AWS calls were made.`
+
+**DUE SERVERS table and `alert-on-due`.** The HTML body of the alert e-mail has an amber **DUE SERVERS** table above the NON-COMPLIANT servers table, listing each server whose latest weekly or latest monthly backup is DUE, with the deadline (when the window closes, IST). It is left out when no server is due. With `alert-on=noncompliant`, `alert-on-due=yes` (shipped; also the value when the line is missing) sends the e-mail when servers are due even if nothing is NON-COMPLIANT and no AWS call failed; `alert-on-due=no` does not.
+
+Sample from the test mock, Monday 14 Dec 2026, 6:00 AM IST, `--tolerance-days 2`, prod account with the `due_rules` servers (12 servers, 4 NON-COMPLIANT, 2 due). HTML body, the DUE SERVERS table and the heading under it:
+
+```text
+DUE SERVERS (2)
+Account                       Server             Region     Engine    Due backup           Deadline (IST)
+prod-payments (111111111111)  dec11-noweekly-pg  us-east-1  postgres  Weekly (Sat 12 Dec)  Tue 15 Dec 2026 05:30 IST
+prod-payments (111111111111)  oldnoweekly-pg     us-east-1  postgres  Weekly (Sat 12 Dec)  Tue 15 Dec 2026 05:30 IST
+
+NON-COMPLIANT servers (4)
+```
+
+Due-only case: only `dec11-noweekly-pg` (COMPLIANT, latest weekly DUE), `alert-on=noncompliant`:
+```bash
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on-due no
+```
+```text
+2026-12-14 06:00:00 [INFO] E-mail: sending because servers are due (alert-on-due=yes)
+2026-12-14 06:00:00 [INFO] E-mail sent to dba-team@example.com: [rds_backup_compliance] DUE: 0 non-compliant of 1, 100% compliant, 1 due
+2026-12-14 06:00:00 [INFO] E-mail: not sent (alert-on=noncompliant and everything is compliant)
+```
+The due-only e-mail (plain-text fallback; the HTML body shows the amber DUE banner and the DUE SERVERS (1) table):
+```text
+Subject: [rds_backup_compliance] DUE: 0 non-compliant of 1, 100% compliant, 1 due
+
+What to do:
+  Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
+
+RDS backup compliance: DUE
+0 non-compliant of 1 servers, 100% compliant, 1 due
+
+Accounts: prod-payments (111111111111)
+Resources: 1
+Compliant: 1
+Non-compliant: 0
+Not yet due: 0
+Due: 1 (weekly 1, monthly 0)
+Unknown: 0
+Compliance: 100% (1 of 1; not yet due not counted)
+
+No NON-COMPLIANT servers.
+
+rds_backup_compliance_report.sh v1.12.0 · jumpbox-01 · 2026-12-14 06:00:00 IST
+```
 
 ### 7. `keep-reports=30` and checking what it will delete
 
@@ -398,8 +448,8 @@ Exceptions (1); today is 2026-11-18 UTC:
   line 25: 111111111111 legacy-mysql scope=backup expires 2027-03-31 - Decommission in Q1, CHG-2001 (owner: dba-team)
 OK: configuration is valid (no AWS calls made)
 
-Compliance: 50% (2 of 4), 2 not yet due not counted
-Resources 6: compliant 2 (incl. 1 exceptions), non-compliant 2, not yet due 2, unknown 0
+Compliance: 67% (4 of 6)
+Resources 6: compliant 4 (incl. 1 exceptions), non-compliant 2, not yet due 0, unknown 0
 prod-payments (111111111111)	us-east-1	legacy-mysql	COMPLIANT (EXCEPTION)
 ```
 A bad line stops the run with `file:line` (exit 1):
@@ -425,7 +475,7 @@ Exceptions (1); today is 2026-11-18 UTC:
 ```text
 IDENTIFIER	DAILY	WEEKLY	MONTHLY	STATUS	GAPS
 billing-aurora-mysql	7/7	3/4 · missing Sat 14 Nov	12/12	NON-COMPLIANT	weekly 3/4 missing Sat 14 Nov
-fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	0/0 so far (target 12)	NOT YET DUE	daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027
+fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	0/0 so far (target 12)	COMPLIANT	daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027
 shop-aurora-mysql	7/7	3/4 · missing Sat 21 Nov	12/12	NON-COMPLIANT	weekly 3/4 missing Sat 21 Nov
 ```
 ```bash
@@ -434,7 +484,7 @@ shop-aurora-mysql	7/7	3/4 · missing Sat 21 Nov	12/12	NON-COMPLIANT	weekly 3/4 m
 ```text
 IDENTIFIER	DAILY	WEEKLY	MONTHLY	STATUS	GAPS
 billing-aurora-mysql	7/7	3/4	12/12	NON-COMPLIANT	weekly 3/4 in last 30d
-fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	0/0 so far (target 12)	NOT YET DUE	daily full on 28 Nov 2026; weekly full on 20 Dec 2026; monthly full on 01 Dec 2027
+fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	0/0 so far (target 12)	COMPLIANT	daily full on 28 Nov 2026; weekly full on 20 Dec 2026; monthly full on 01 Dec 2027
 shop-aurora-mysql	7/7	4/4	12/12	COMPLIANT	
 ```
 In `schedule` mode the Monday backup is 2 days from Saturday, outside the ±1 day tolerance, so `shop-aurora-mysql` stays NON-COMPLIANT (`weekly 3/4 missing Sat 21 Nov`). In `counts` mode it is 4/4 and COMPLIANT. `billing-aurora-mysql` really has only 3 weekly points in the window and fails in both modes; counts mode names the window instead of a date: `weekly 3/4 in last 30d`. Young servers (`fresh-pg`) stay NOT YET DUE in both modes. The text report's `Rule:` line (and the HTML header) says `check-mode counts: daily at least 7 of the last 7 days ...`.
@@ -449,7 +499,7 @@ Turn it on for good in the conf (`check-mode=counts`), or for one run with `--ch
 
 ### 12. Latest weekly and Latest monthly columns
 
-Two columns sit next to the Weekly and Monthly counts (HTML, CSV and text): **Latest weekly** and **Latest monthly**. They use the same recovery points as those counts (COMPLETED or AVAILABLE, classed by retention) and check only the latest expected `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC. The cell is only `OK`, `MISSED`, `DUE`, `N/A` or `UNKNOWN` (no dates). A miss is an Issues note `latest weekly missed` or `latest monthly missed`, with no date; it does not change Status. Replicas show `N/A`, unreadable points show `UNKNOWN`, and a young server or an open tolerance window shows `DUE`. There are no new conf keys. The HTML Issue filter has a "Due" option, which lists the servers whose Latest weekly or Latest monthly is DUE, the same servers you get by filtering those columns for DUE in the CSV. The "Latest weekly missed" and "Latest monthly missed" options were removed; missed servers show under Status = NON-COMPLIANT and in the Gaps column.
+Two columns sit next to the Weekly and Monthly counts (HTML, CSV and text): **Latest weekly** and **Latest monthly**. They use the same recovery points as those counts (COMPLETED or AVAILABLE, classed by retention) and check only the latest expected `weekly-weekday` or `monthly-rule` day, within `tolerance-days`, in UTC. The cell is only `OK`, `MISSED`, `DUE`, `NOT YET DUE`, `N/A` or `UNKNOWN` (no dates, except `NOT YET DUE`, which adds the first scheduled day the server owes, for example `NOT YET DUE (first due Sun 03 Jan 2027)`). A miss is an Issues note `latest weekly missed` or `latest monthly missed`, with no date; it does not change Status. Replicas show `N/A`, unreadable points show `UNKNOWN`, and an open tolerance window with no backup yet shows `DUE`, but only when the scheduled day is after the server was created. When that day is on or before the creation day, the slot is not owed by this server and the cell is `NOT YET DUE (first due ...)`; it is not counted in the Due filter or the e-mail Due tile. There are no new conf keys. The HTML Issue filter has a "Due" option, which lists the servers whose Latest weekly or Latest monthly is DUE, the same servers you get by filtering those columns for DUE in the CSV. The "Latest weekly missed" and "Latest monthly missed" options were removed; missed servers show under Status = NON-COMPLIANT and in the Gaps column.
 
 CSV headers are `latest_weekly` and `latest_monthly`. Cells are a status word only, so Excel does not convert them.
 
@@ -463,7 +513,7 @@ Both samples are real output of the same data on Thursday 26 Nov 2026 (the Satur
 ```text
 IDENTIFIER	DAILY	WEEKLY	LATEST_WEEKLY	MONTHLY	LATEST_MONTHLY	STATUS	GAPS
 billing-aurora-mysql	7/7	3/4 · missing Sat 14 Nov	OK	12/12	OK	NON-COMPLIANT	weekly 3/4 missing Sat 14 Nov
-fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	DUE	0/0 so far (target 12)	DUE	NOT YET DUE	daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027
+fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	NOT YET DUE (first due Sat 28 Nov 2026)	0/0 so far (target 12)	NOT YET DUE (first due Sun 06 Dec 2026)	COMPLIANT	daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027
 orders-aurora-pg15	7/7	4/4	OK	12/12	OK	COMPLIANT	
 shop-aurora-mysql	7/7	3/4 · missing Sat 21 Nov	MISSED	12/12	OK	NON-COMPLIANT	weekly 3/4 missing Sat 21 Nov; latest weekly missed
 ```
@@ -473,18 +523,18 @@ shop-aurora-mysql	7/7	3/4 · missing Sat 21 Nov	MISSED	12/12	OK	NON-COMPLIANT	we
 ```text
 IDENTIFIER	DAILY	WEEKLY	LATEST_WEEKLY	MONTHLY	LATEST_MONTHLY	STATUS	GAPS
 billing-aurora-mysql	7/7	3/4	OK	12/12	OK	NON-COMPLIANT	weekly 3/4 in last 30d
-fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	DUE	0/0 so far (target 12)	DUE	NOT YET DUE	daily full on 28 Nov 2026; weekly full on 20 Dec 2026; monthly full on 01 Dec 2027
+fresh-pg	5/5 so far (target 7)	0/0 so far (target 4)	NOT YET DUE (first due Sat 28 Nov 2026)	0/0 so far (target 12)	NOT YET DUE (first due Sun 06 Dec 2026)	COMPLIANT	daily full on 28 Nov 2026; weekly full on 20 Dec 2026; monthly full on 01 Dec 2027
 orders-aurora-pg15	7/7	4/4	OK	12/12	OK	COMPLIANT	
 shop-aurora-mysql	7/7	4/4	MISSED	12/12	OK	COMPLIANT	latest weekly missed
 ```
 
-`billing-aurora-mysql` is missing an older Saturday, so the weekly count is 3/4, but Latest weekly is `OK` because the latest Saturday did land. `shop-aurora-mysql` missed that latest Saturday: in `schedule` mode it stays NON-COMPLIANT (`weekly 3/4 missing Sat 21 Nov`, plus `latest weekly missed`). In `counts` mode the Monday point brings the count back to 4/4 and Status is COMPLIANT; Latest weekly stays `MISSED` and Issues is only `latest weekly missed`. `fresh-pg` is still building up, so both Latest columns are `DUE` and there is no latest-missed note.
+`billing-aurora-mysql` is missing an older Saturday, so the weekly count is 3/4, but Latest weekly is `OK` because the latest Saturday did land. `shop-aurora-mysql` missed that latest Saturday: in `schedule` mode it stays NON-COMPLIANT (`weekly 3/4 missing Sat 21 Nov`, plus `latest weekly missed`). In `counts` mode the Monday point brings the count back to 4/4 and Status is COMPLIANT; Latest weekly stays `MISSED` and Issues is only `latest weekly missed`. `fresh-pg` was created on the latest Saturday (21 Nov) and after the latest first Sunday (1 Nov), so both Latest columns are `NOT YET DUE` with the first day it owes, and there is no latest-missed note. It is still building up, but every backup it owed so far is there, so Status is COMPLIANT.
 
 ### 13. Monday check for missing weekly and monthly backups
 
 One cron job on Monday at 6:00 AM IST replaces the weekend runs. With `--tolerance-days 2`, a backup taken on Monday still counts for Saturday's weekly backup and, in the first week of a month, for the first Sunday's monthly backup. The e-mail carries the HTML and CSV reports as attachments (the conf defaults `attach-html=yes` and `attach-csv=yes`). On Monday the team opens the attached CSV (or the HTML), filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED`, and takes the missing backups by **Tuesday 5:30 AM IST**.
 
-`DUE` means the latest slot's window is still open and no backup is there yet. `MISSED` means the window has closed without a backup. A latest miss is only an Issues note; it does not change Status by itself. See example 12.
+`DUE` means the latest slot's window is still open and no backup is there yet, and the scheduled day is after the server was created. `MISSED` means the window has closed without a backup. A latest miss is only an Issues note; it does not change Status by itself. See example 12.
 
 ```text
 CRON_TZ=Asia/Kolkata
@@ -500,7 +550,7 @@ The sample below is real output of that command against the test mock, 3 account
 
 The e-mail starts with a **What to do** box: four fixed instruction lines, always shown whatever the server statuses (HTML body and text fallback), with no new setting.
 
-The counts include a **Due** count: servers whose Latest weekly or Latest monthly is `DUE`, counted once each, with a weekly / monthly breakdown (a server due for both is in both breakdown numbers). Here `orders-aurora-pg15` and `hr-aurora-pg` are weekly DUE and `fresh-pg` is monthly DUE, so Due is 3 (weekly 2, monthly 1). It is a count only, with no server list; use the Issue filter or the CSV to see which servers.
+The counts include a **Due** count: servers whose Latest weekly or Latest monthly is `DUE`, counted once each, with a weekly / monthly breakdown (a server due for both is in both breakdown numbers). Here `orders-aurora-pg15` and `hr-aurora-pg` are weekly DUE and `fresh-pg` is monthly NOT YET DUE (its December monthly day was before it was created), so Due is 2 (weekly 2, monthly 0). It is a count only, with no server list; use the Issue filter or the CSV to see which servers.
 
 E-mail text part:
 ```text
@@ -520,7 +570,7 @@ Resources: 14
 Compliant: 6
 Non-compliant: 6
 Not yet due: 2
-Due: 3 (weekly 2, monthly 1)
+Due: 2 (weekly 2, monthly 0)
 Unknown: 0
 Compliance: 50% (6 of 12; not yet due not counted)
 
@@ -544,9 +594,9 @@ Attached compliance CSV, columns cut to the ones to filter (account IDs are writ
 ```text
 account_id,region,identifier,weekly_status,latest_weekly,monthly_status,latest_monthly,status
 ="111111111111",us-east-1,billing-aurora-mysql,FAIL,OK,OK,OK,NON-COMPLIANT
-="111111111111",us-east-1,fresh-pg,DUE,OK,DUE,DUE,NOT YET DUE
+="111111111111",us-east-1,fresh-pg,DUE,OK,DUE,NOT YET DUE (first due Sun 03 Jan 2027),COMPLIANT
 ="111111111111",us-east-1,legacy-mysql,OK,OK,OK,OK,NON-COMPLIANT
-="111111111111",us-east-1,new-aurora-pg16,DUE,OK,DUE,OK,NOT YET DUE
+="111111111111",us-east-1,new-aurora-pg16,DUE,OK,DUE,OK,COMPLIANT
 ="111111111111",us-east-1,orders-aurora-pg15,OK,DUE,FAIL,MISSED,NON-COMPLIANT
 ="111111111111",us-west-2,orders-dr-pg15,N/A,N/A,N/A,N/A,COMPLIANT
 ="111111111111",us-east-1,reports-pg,OK,OK,OK,OK,NON-COMPLIANT
@@ -558,9 +608,9 @@ account_id,region,identifier,weekly_status,latest_weekly,monthly_status,latest_m
 ="333333333333",eu-west-1,erp-oracle,OK,OK,OK,OK,COMPLIANT
 ="333333333333",eu-west-1,erp-oracle-rr,N/A,N/A,N/A,N/A,COMPLIANT
 ```
-Filter `latest_weekly` or `latest_monthly` for `DUE` or `MISSED`: `orders-aurora-pg15` and `hr-aurora-pg` need this Saturday's weekly backup, and both missed the first Sunday monthly backup. `fresh-pg` shows `DUE` for Latest monthly only because it is still building up (NOT YET DUE).
+Filter `latest_weekly` or `latest_monthly` for `DUE` or `MISSED`: `orders-aurora-pg15` and `hr-aurora-pg` need this Saturday's weekly backup, and both missed the first Sunday monthly backup. `fresh-pg` (created 09 Dec, after the 06 Dec monthly day) shows `NOT YET DUE (first due Sun 03 Jan 2027)` for Latest monthly, so it is not in the Due list.
 
-In the HTML report, the **Issue** dropdown option **Due** does the same: it shows `orders-aurora-pg15`, `hr-aurora-pg` and `fresh-pg` (3 of 13 shown). The Latest weekly and Latest monthly columns show which slot is DUE for each one.
+In the HTML report, the **Issue** dropdown option **Due** does the same: it shows `orders-aurora-pg15` and `hr-aurora-pg` (2 of 13 shown). The Latest weekly and Latest monthly columns show which slot is DUE for each one.
 
 To rerun a missing backup, start an on-demand AWS Backup job whose retention falls in the weekly or monthly class from the conf (`weekly-days=25-40`, `monthly-days=300-400`):
 ```bash
@@ -631,7 +681,7 @@ The compliance CSV has 25 columns, so it opens in Excel without scrolling. It is
 ```text
 "account_id","account_name","region","identifier","engine","type","global_role","status","not_yet_due","daily_status","weekly_status","monthly_status","daily_found","daily_expected","weekly_found","weekly_expected","monthly_found","monthly_expected","latest_weekly","latest_monthly","last_automated_ist","retention_days","backup_plans","gaps","warnings"
 "111111111111","prod-core","us-east-1","billing-aurora-mysql","aurora-mysql","cluster","primary","NON-COMPLIANT","","OK","FAIL","OK","7","7","3","4","12","12","OK","OK","2026-11-26 12:30 IST","7","prod-rds-plan / monthly-first-sun, prod-rds-plan / weekly-sat","weekly 3/4 missing Sat 14 Nov",""
-"111111111111","prod-core","us-east-1","fresh-pg","postgres","instance","primary","NOT YET DUE","daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027","DUE","DUE","DUE","5","5","0","0","0","0","DUE","DUE","2026-11-26 14:30 IST","7","prod-rds-plan / weekly-sat","",""
+"111111111111","prod-core","us-east-1","fresh-pg","postgres","instance","primary","COMPLIANT","daily full on 28 Nov 2026; weekly full on 21 Dec 2026; monthly full on 07 Nov 2027","DUE","DUE","DUE","5","5","0","0","0","0","NOT YET DUE (first due Sat 28 Nov 2026)","NOT YET DUE (first due Sun 06 Dec 2026)","2026-11-26 14:30 IST","7","prod-rds-plan / weekly-sat","",""
 "111111111111","prod-core","us-east-1","legacy-mysql","mysql","instance","primary","NON-COMPLIANT","","FAIL","OK","OK","5","7","4","4","12","12","OK","OK","2026-11-23 15:30 IST","7","prod-rds-plan / monthly-first-sun, prod-rds-plan / weekly-sat","daily: last automated 74h ago; daily 5/7 missing Tue 24 Nov, Wed 25 Nov",""
 ```
 
@@ -898,7 +948,7 @@ Files with another name, sub-folders, `run.log` and `--save-data` files are neve
 Sample e-mail (fake accounts; plain-text fallback). The HTML body shows the same facts in a table. With sendmail the interactive HTML report and the compliance CSV are attached under short names from `attach-prefix`.
 
 ```text
-Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 25% compliant
+Subject: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 50% compliant
 
 What to do:
   Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter.
@@ -907,15 +957,15 @@ What to do:
   Manual RDS snapshots don't count; use on-demand AWS Backup only.
 
 RDS backup compliance: NON-COMPLIANT
-3 non-compliant of 6 servers, 25% compliant
+3 non-compliant of 6 servers, 50% compliant
 
 Accounts: prod-payments (111111111111)
 Resources: 6
-Compliant: 1
+Compliant: 3
 Non-compliant: 3
-Not yet due: 2
+Not yet due: 0
 Unknown: 0
-Compliance: 25% (1 of 4; not yet due not counted)
+Compliance: 50% (3 of 6; not yet due not counted)
 
 NON-COMPLIANT servers (3):
 

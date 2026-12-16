@@ -100,11 +100,11 @@ chk "billing weekly cell lists the missing Saturday" bash -c "jq -e '.rows[] | s
 rowt fleet billing-aurora-mysql '.latest_weekly.st == "OK" and .latest_weekly.text == "OK" and ((.gaps // "") | test("latest weekly missed") | not)'
 rowt fleet orders-aurora-pg15 '.latest_weekly.st == "OK" and .latest_monthly.st == "OK" and .gaps == ""'
 rowt fleet orders-dr-pg15 '.latest_weekly.st == "N/A" and .latest_monthly.st == "N/A" and .latest_weekly.text == "N/A"'
-rowt fleet new-aurora-pg16 '.status == "NOT YET DUE" and .daily.st == "OK" and .weekly.st == "DUE" and .monthly.st == "DUE" and .gaps == "" and .age_days == 20'
+rowt fleet new-aurora-pg16 '.status == "COMPLIANT" and .daily.st == "OK" and .weekly.st == "DUE" and .monthly.st == "DUE" and .gaps == "" and .age_days == 20'
 rowt fleet new-aurora-pg16 '.weekly.have == .weekly.need and .weekly.need < .weekly.target and (.not_yet_due | test("^weekly full on [0-9]{2} [A-Z][a-z]{2} 20[0-9]{2}; monthly full on "))'
 FULL7="$(date -u -d "@$((FAKE_NOW + 2*86400))" '+%d %b %Y')"; FULLW="$(date -u -d "@$((FAKE_NOW + 10*86400))" '+%d %b %Y')"
 rowt fleet new-aurora-pg16 ".weekly.full_on == \"$FULLW\""
-rowt fleet fresh-pg ".status == \"NOT YET DUE\" and .daily.st == \"DUE\" and .daily.target == 7 and .daily.have == .daily.need and (.daily.need | . == 4 or . == 5) and .daily.full_on == \"$FULL7\" and .age_days == 5"
+rowt fleet fresh-pg ".status == \"COMPLIANT\" and .daily.st == \"DUE\" and .daily.target == 7 and .daily.have == .daily.need and (.daily.need | . == 4 or . == 5) and .daily.full_on == \"$FULL7\" and .age_days == 5"
 rowt fleet fresh-pg '.monthly.need <= 1 and .monthly.target == 12 and .monthly.st == "DUE"'
 rowt fleet reports-pg '.status == "NON-COMPLIANT" and (.gaps | test("retention 3d < 7d")) and .type == "instance"'
 rowt fleet legacy-mysql '.status == "NON-COMPLIANT" and (.gaps | test("last automated 7[34](\\.[0-9])?h ago"))'
@@ -112,7 +112,7 @@ rowt fleet orders-dr-pg15 '.status == "COMPLIANT" and .global_role == "secondary
 rowt fleet shop-dr-mysql '.status == "NON-COMPLIANT" and .global_cluster == "shop-global" and (.gaps | test("^daily"))'
 jqt fleet '[.rows[].identifier] | index("docs-cluster") == null' "$OUT/fleet.out"
 jqt fleet '[.rows[].identifier] | map(select(test("-1$"))) | length == 0' "$OUT/fleet.out"
-jqt fleet '.totals == {resources: 8, compliant: 2, non_compliant: 4, not_yet_due: 2, unknown: 0, compliance: {compliant: 2, of: 6, not_yet_due: 2, pct: 33}}' "$OUT/fleet.out"
+jqt fleet '.totals == {resources: 8, compliant: 4, non_compliant: 4, not_yet_due: 0, unknown: 0, compliance: {compliant: 4, of: 8, not_yet_due: 0, pct: 50}}' "$OUT/fleet.out"
 jqt fleet '.thresholds | .weekly_min_days == 25 and .weekly_max_days == 40 and .monthly_min_days == 300 and .monthly_max_days == 400 and .weekly == "auto" and .monthly == 12 and .yearly == 0 and .weekly_weekday == 6 and .monthly_weekday == 0 and .tolerance_days == 1' "$OUT/fleet.out"
 has fleet err '^.*\[1/2\] us-east-1: 3 clusters, 3 instances, [0-9]+ snapshots, [0-9]+ recovery points, 4 without source \([0-9]+s\)$'
 has fleet err '\[2/2\] us-west-2: 2 clusters, 0 instances, [0-9]+ snapshots, 0 recovery points'
@@ -169,9 +169,9 @@ rowt fleet orders-aurora-pg15 '.weekly.have == .weekly.need and .weekly.have >= 
 rowt fleet orders-aurora-pg15 '[.recovery_points[] | select(.ret == 365 and .counted)] | length > 0 and all(.retention_mismatch == null and (.reason | test("retention 365d as expected$")))'
 rowt fleet reports-pg '(.excess | startswith("weekly ")) and (.excess | endswith("expected 4-5)")) and (.excess_counts.weekly == 3 or .excess_counts.weekly == 4) and .excess_counts.daily == 0 and .excess_counts.monthly == 0 and .weekly.st == "OK"'
 rowt fleet legacy-mysql '(.over_retention | test("^holds 7 automated backups for 7d retention; 2 older than 7d, oldest rds:legacy-mysql-")) and .over_retention_count == 2'
-rowt fleet new-aurora-pg16 '.over_retention_count == 13 and .status == "NOT YET DUE"'
+rowt fleet new-aurora-pg16 '.over_retention_count == 13 and .status == "COMPLIANT"'
 rowt fleet orders-dr-pg15 '.excess_counts.weekly == null and .excess == "" and .over_retention == "" and .retention_mismatch == ""'
-has fleettxt out '^Compliance: 25% \(1 of 4\), 2 not yet due not counted$'
+has fleettxt out '^Compliance: 50% \(3 of 6\)$'
 chk "csv has 8 rows + header" test "$(wc -l <"$CSV")" -eq 9
 chk "csv: no yearly column at yearly=0" bash -c "! head -1 '$CSV' | grep -q yearly"
 chk "csv: not_yet_due + full on" bash -c "grep '\"fresh-pg\"' '$CSV' | grep -q 'daily full on'"
@@ -179,7 +179,7 @@ csvq() { python3 -c 'import csv,sys; rows=list(csv.DictReader(open(sys.argv[1], 
 csvq "$CSV" 'all(r["counted_in_compliance_pct"] == ("no" if r["status"] == "NOT YET DUE" else "yes") for r in rows) and [r["excess_weekly"] for r in rows if r["identifier"] == "reports-pg"][0] in ("3","4") and [r["excess_weekly"] for r in rows if r["identifier"] == "orders-dr-pg15"] == [""]' && ok "csv: excess / compliance columns" || bad "csv: excess / compliance columns"
 csvq "$CSV" 'all(all(not __import__("re").match(r"^\d{1,4}[-/]\d{1,2}([-/]\d{1,4})?$", r[k]) for k in ("retention_mismatch_count","excess_daily","excess_weekly","excess_monthly","over_retention_count")) for r in rows)' && ok "csv: new count columns are plain numbers (no Excel dates)" || bad "csv: new count columns are plain numbers (no Excel dates)"
 chk "csv: weekly numeric found/expected/target + missing Saturday ISO" csvq "$CSV" 'any(r["identifier"]=="billing-aurora-mysql" and r["weekly_status"]=="FAIL" and r["weekly_found"] in ("3","4") and int(r["weekly_expected"])==int(r["weekly_found"])+1 and r["weekly_target"]==r["weekly_expected"] and __import__("re").fullmatch(r"20\d\d-\d\d-\d\d Sat", r["weekly_missing"]) for r in rows)'
-chk "csv: latest_weekly / latest_monthly are Excel-safe (status word only, never a date)" csvq "$CSV" 'all(__import__("re").fullmatch(r"^(OK|MISSED|DUE|N/A|UNKNOWN)$", r["latest_weekly"]) and __import__("re").fullmatch(r"^(OK|MISSED|DUE|N/A|UNKNOWN)$", r["latest_monthly"]) for r in rows)'
+chk "csv: latest_weekly / latest_monthly are Excel-safe (status word, NOT YET DUE may add its first due day; never starts with a date)" csvq "$CSV" 'all(__import__("re").fullmatch(r"^(OK|MISSED|DUE|NOT YET DUE( \(first due [A-Z][a-z]{2} [0-9]{2} [A-Z][a-z]{2} 20[0-9]{2}\))?|N/A|UNKNOWN)$", r["latest_weekly"]) and __import__("re").fullmatch(r"^(OK|MISSED|DUE|NOT YET DUE( \(first due [A-Z][a-z]{2} [0-9]{2} [A-Z][a-z]{2} 20[0-9]{2}\))?|N/A|UNKNOWN)$", r["latest_monthly"]) for r in rows)'
 chk "csv: billing latest_weekly is OK even though an older Saturday is missing" csvq "$CSV" 'any(r["identifier"]=="billing-aurora-mysql" and r["latest_weekly"]=="OK" and r["status"]=="NON-COMPLIANT" for r in rows)'
 chk "csv: replica latest_weekly is N/A" csvq "$CSV" 'any(r["identifier"]=="orders-dr-pg15" and r["latest_weekly"]=="N/A" and r["latest_monthly"]=="N/A" for r in rows)'
 chk "csv: building up = found/expected < target 7, full_on ISO" csvq "$CSV" 'any(r["identifier"]=="fresh-pg" and r["daily_found"]==r["daily_expected"] and r["daily_expected"] in ("4","5") and r["daily_target"]=="7" and __import__("re").fullmatch(r"20\d\d-\d\d-\d\d [A-Z][a-z]{2}", r["daily_full_on"]) for r in rows)'
@@ -211,7 +211,9 @@ chk "output block: no // or ./ in paths" bash -c "! sed -n '/^Output/,\$p' '$OUT
 mkdir -p "$OUT/o2/sub"; ( cd "$OUT/o2" && t relout 0 fleet -P prod -r us-east-1 -F csv -o ./sub//../sub/ )
 has relout err "^Output \\(3 files\\):\$"
 has relout err "^  $OUT/o2/sub/rds_backup_compliance_111111111111_[0-9_]+_backups\\.csv\$"
-chk "csv has every status" bash -c "grep -q '\"COMPLIANT\"' '$CSV' && grep -q '\"NON-COMPLIANT\"' '$CSV' && grep -q '\"NOT YET DUE\"' '$CSV'"
+chk "csv has COMPLIANT and NON-COMPLIANT" bash -c "grep -q '\"COMPLIANT\"' '$CSV' && grep -q '\"NON-COMPLIANT\"' '$CSV'"
+MOCK_EXTRA=today_new t csv_today 0 fleet -P prod -r us-east-1 -F csv --full-csv
+chk "csv has every status (NOT YET DUE = today-pg, created today, nothing owed yet)" bash -c "grep -q '\"COMPLIANT\"' '$CSV' && grep -q '\"NON-COMPLIANT\"' '$CSV' && grep '\"today-pg\"' '$OUT/csv_today.out' | grep -q '\"NOT YET DUE\",\"daily full on'"
 chk "backups csv has manual, automated, backup kinds" bash -c "grep -q ',\"manual\",' '$BCSV' && grep -q ',\"automated\",' '$BCSV' && grep -q ',\"backup\",' '$BCSV'"
 chk "backups csv has IST column and classes" bash -c "head -1 '$BCSV' | grep -q created_ist && grep -q '\"weekly\"' '$BCSV' && grep -q '\"monthly\"' '$BCSV' && grep -q '\"mismatch\"' '$BCSV'"
 chk "backups csv header = in-page export order" bash -c "head -1 '$BCSV' | tr -d '\"\r' | grep -qx 'account_id,region,identifier,type,kind,snapshot_or_recovery_point,created_utc,created_ist,age_days,status,size_gb,rule,retention_days,expires_utc,vault,source_status,backup_type,schedule'"
@@ -228,12 +230,12 @@ sys.path.insert(0, sys.argv[2]); import page_data
 html = open(sys.argv[1], encoding="utf-8").read()
 rows = page_data.html_data(html)["rows"]
 nyd = [r for r in rows if r.get("status") == "NOT YET DUE"]
-assert nyd, "no NOT YET DUE rows"
-g = {r["identifier"]: r.get("gsum") or "" for r in nyd}
+g = {r["identifier"]: r.get("gsum") or "" for r in rows}
 assert g.get("fresh-pg") == "", g   # no Issues row at the frozen clock; due dates stay in not_yet_due
 assert g.get("new-aurora-pg16") == "retention mismatch · holds more than retention", g
 assert all("not yet due" not in (r.get("gsum") or "").lower() for r in rows), g
 assert all("full on" in (r.get("not_yet_due") or "") for r in nyd)
+assert all("full on" in (r.get("not_yet_due") or "") for r in rows if r["identifier"] in ("fresh-pg", "new-aurora-pg16"))
 assert "ISSUES = ['nyd'" not in html and "nyd: 'Not yet due'" not in html
 PY
 }
@@ -562,9 +564,9 @@ CONF
 t exc_base 0 fleet -P prod -A -F json
 t exc_on 0 fleet -P prod -A -F json --exceptions "$EX/ok.conf"
 EJ="$OUT/exc_on.out"; BJ="$OUT/exc_base.out"
-jqt exc_base '.totals | .compliant == 2 and .non_compliant == 4 and .not_yet_due == 2 and .compliance.pct == 33 and (has("exceptions") | not)' "$BJ"
+jqt exc_base '.totals | .compliant == 4 and .non_compliant == 4 and .not_yet_due == 0 and .compliance.pct == 50 and (has("exceptions") | not)' "$BJ"
 jqt exc_base 'all(.rows[]; has("exception") | not)' "$BJ"
-jqt exc_on '.totals | .compliant == 4 and .non_compliant == 2 and .not_yet_due == 2 and .compliance.compliant == 4 and .compliance.of == 6 and .compliance.pct == 67' "$EJ"
+jqt exc_on '.totals | .compliant == 6 and .non_compliant == 2 and .not_yet_due == 0 and .compliance.compliant == 6 and .compliance.of == 8 and .compliance.pct == 75' "$EJ"
 jqt exc_on '[.rows[] | select(.exception == "yes") | [.identifier, .status, .actual_status]] | sort == [["legacy-mysql","COMPLIANT","NON-COMPLIANT"],["orders-aurora-pg15","COMPLIANT","COMPLIANT"],["reports-pg","COMPLIANT","NON-COMPLIANT"]]' "$EJ"
 jqt exc_on '([.rows[] | select(.exception != "no") | {(.identifier): .exception_flag}] | add) == {"legacy-mysql": "", "orders-aurora-pg15": "no longer needed", "reports-pg": "expiring soon", "shop-dr-mysql": "exception expired"}' "$EJ"
 jqt exc_on '.rows[] | select(.identifier == "shop-dr-mysql") | .exception == "expired" and .status == "NON-COMPLIANT"' "$EJ"
@@ -585,7 +587,7 @@ chk "exc csv: status COMPLIANT (EXCEPTION) on 3 rows" test "$(grep -c '"COMPLIAN
 chk "exc csv: expired row + formula guard" grep -q '"expired","'"'"'=DR rebuild","2026-10-02","exception expired","NON-COMPLIANT"$' "$EC"
 chk "exc csv: counted_in_compliance_pct yes for excepted rows" python3 -c 'import csv,sys; r=[x for x in csv.DictReader(open(sys.argv[1],encoding="utf-8-sig")) if x["exception"]=="yes"]; assert len(r)==3 and all(x["counted_in_compliance_pct"]=="yes" for x in r)' "$EC"
 ET="$(ls "$EX"/on/*.txt)"
-chk "exc text: summary + Exceptions section" bash -c "grep -q 'compliant 4 (incl. 3 exceptions), non-compliant 2' '$ET' && grep -q '^Exceptions: 3 applied (counted as compliant); expiring soon or no longer needed: 2; expired: 1' '$ET' && grep -q 'line 7: 111111111111 gone-db matched no server' '$ET' && grep -q 'COMPLIANT (EXCEPTION)' '$ET'"
+chk "exc text: summary + Exceptions section" bash -c "grep -q 'compliant 6 (incl. 3 exceptions), non-compliant 2' '$ET' && grep -q '^Exceptions: 3 applied (counted as compliant); expiring soon or no longer needed: 2; expired: 1' '$ET' && grep -q 'line 7: 111111111111 gone-db matched no server' '$ET' && grep -q 'COMPLIANT (EXCEPTION)' '$ET'"
 EH="$(ls "$EX"/on/*.html)"
 chk "exc html: exceptions in page data, reason escaped" bash -c "python3 '$HERE/page_data.py' '$EH' | grep -q '\"exc\":{\"entries\":5' && ! grep -q '<b>Old</b>' '$EH'"
 t exc_nc 0 fleet -P prod -A -F json --non-compliant-only --exceptions "$EX/ok.conf"
@@ -639,7 +641,7 @@ chk "exc: --save-data file identical with and without exceptions" bash -c "diff 
 chk "exc: --save-data file has no exception fields" bash -c "! grep -qi exception '$EX/sd1.json'"
 n0="$(ncalls)"; t exc_merge 0 fleet --merge "$EX/sd0.json" -F json --exceptions "$EX/ok.conf"
 chk "exc merge: zero AWS calls" test "$(ncalls)" == "$n0"
-jqt exc_merge '.totals.compliant == 4 and .totals.exceptions.applied == 3' "$OUT/exc_merge.out"
+jqt exc_merge '.totals.compliant == 6 and .totals.exceptions.applied == 3' "$OUT/exc_merge.out"
 if command -v node >/dev/null 2>&1 && [[ -x "${CHROME:-/usr/bin/google-chrome}" ]] && NODE_PATH="${NODE_PATH:-}" node -e 'require("puppeteer-core")' 2>/dev/null; then
     res="$(node "$HERE/browser_exceptions.js" "$EH" ${SHOTS:+"$SHOTS/exceptions"} 2>&1)"; rc=$?
     chk "browser: exception column, quick filter with other filters, pop-up, CSV ($(jq -r '.checks' <<<"$res" 2>/dev/null) checks) ${res:0:400}" test "$rc" -eq 0
@@ -692,7 +694,8 @@ chk "shipped conf: no single-# lines (notes use ##, settings are plain key=value
 chk "shipped conf: every line is a ## note, blank, key=value or an account line" bash -c "! grep -vE '^(##.*|[a-z-]+=.*|[0-9]{12} = [a-z-]+)?$' '$SHIPPED' | grep -q ."
 chk "shipped conf: every setting key listed once" bash -c "! grep -E '^[a-z-]+=' '$SHIPPED' | cut -d= -f1 | sort | uniq -d | grep -q ."
 REQ="$(sed -n '/^readonly -a REQUIRED_KEYS=(/,/)$/p' "$SCRIPT" | sed 's/.*(//; s/)//' | tr -s ' \n' '\n' | grep -v '^$' | sort)"
-chk "shipped conf: keys are exactly the script's REQUIRED_KEYS ($(wc -l <<<"$REQ") keys)" test "$(grep -E '^[a-z-]+=' "$SHIPPED" | cut -d= -f1 | sort)" == "$REQ"
+# alert-on-due (optional, counts as yes when missing) is in the shipped conf but not required
+chk "shipped conf: keys are exactly the script's REQUIRED_KEYS plus the optional alert-on-due ($(wc -l <<<"$REQ") + 1 keys)" test "$(grep -E '^[a-z-]+=' "$SHIPPED" | cut -d= -f1 | sort)" == "$(printf '%s\nalert-on-due\n' "$REQ" | sort)"
 chk "shipped conf: headings in the agreed order" test "$(grep -oE '^## =+ [A-Z][^=]+' "$SHIPPED" | sed -E 's/^## =+ //; s/ +$//' | paste -sd'|')" == "Accounts and regions|Schedule|Output|Snapshot audit|Report retention|Email|Account names (display only)|Advanced (rarely changed)"
 chk "shipped conf: main values as agreed" bash -c "for kv in profile= all-regions=no daily=7 daily-max-age=26 weekly-weekday=sat weekly-retention-days=30 monthly-rule=first-sun monthly=12 monthly-retention-days=365 'replica-exempt-engines=oracle-*,aurora-*' format=html,csv output-dir=./reports tz=Asia/Kolkata non-compliant-only=no log-file=./reports/run.log manual-older-than=90 snapshot-price-per-gb=0.021 keep-reports=30 alert-email= alert-on=noncompliant attach-html=yes attach-csv=yes attach-prefix=backup_compliance weekly-window-days= daily-retention-days=; do grep -qxF \"\$kv\" '$SHIPPED' || { echo \"missing \$kv\"; exit 1; }; done"
 chk "shipped conf: only fake account numbers" bash -c "! grep -E '^[0-9]{12} ' '$SHIPPED' | grep -vqE '^(111111111111|222222222222|333333333333) '"
@@ -1085,7 +1088,7 @@ t cm_help 0 fleet --help; has cm_help out '--check-mode MODE'; has cm_help out '
 chk "shipped conf: check-mode=schedule is the default" grep -qx 'check-mode=schedule' "$SHIPPED"
 # schedule mode is untouched: byte-identical output to the v1.7.2 release (same settings, frozen clock, default fleet)
 if git -C "$HERE/.." rev-parse -q --verify 'v1.7.2^{commit}' >/dev/null 2>&1; then
-    V172="$OUT/v172"; mkdir -p "$V172"; git -C "$HERE/.." archive v1.7.2 | tar -x -C "$V172"; grep -vE '^(check-mode|attach-html|attach-csv|email-latest-due|html-row-batch|attach-prefix)=' "$BASECONF" >"$OUT/base_172.conf"
+    V172="$OUT/v172"; mkdir -p "$V172"; git -C "$HERE/.." archive v1.7.2 | tar -x -C "$V172"; grep -vE '^(check-mode|attach-html|attach-csv|email-latest-due|html-row-batch|attach-prefix|alert-on-due)=' "$BASECONF" >"$OUT/base_172.conf"
     same172() { local name="$1" fmt="$2"; shift 2; local o="$OUT/cm172_$name" extra=(); [[ "$name" == *_explicit ]] && extra=(--check-mode schedule); [[ "$fmt" == csv ]] && extra+=(--full-csv)
         cd "$CMW" || return
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$V172/rds_backup_compliance_report.sh" --config "$OUT/base_172.conf" "$@" -F "$fmt" >"$o.old" 2>/dev/null
@@ -1118,8 +1121,8 @@ rowt cm_cnt orders-aurora-pg15 '.status == "COMPLIANT" and .gaps == ""'; rowt cm
 rowt cm_cnt orders-aurora-pg15 '.retention_mismatch | test("weekly point has 35d, expected 30d")'
 rowt cm_cnt orders-aurora-pg15 '.warnings | test("2 recovery points")'
 # young servers stay NOT YET DUE, never NON-COMPLIANT
-rowt cm_cnt fresh-pg '.status == "NOT YET DUE" and .gaps == "" and .weekly.st == "DUE" and .weekly.target == 4 and .monthly.target == 12'
-rowt cm_cnt new-aurora-pg16 '.status == "NOT YET DUE" and .gaps == "" and .weekly.st == "DUE" and .weekly.need == 2 and .weekly.target == 4'
+rowt cm_cnt fresh-pg '.status == "COMPLIANT" and .gaps == "" and .weekly.st == "DUE" and .weekly.target == 4 and .monthly.target == 12'
+rowt cm_cnt new-aurora-pg16 '.status == "COMPLIANT" and .gaps == "" and .weekly.st == "DUE" and .weekly.need == 2 and .weekly.target == 4'
 # secondaries / replicas keep daily only
 rowt cm_cnt2 orders-dr-pg15 '.status == "COMPLIANT" and .weekly.st == "N/A" and .monthly.st == "N/A"'
 # weekly-weekday, monthly-rule and tolerance-days are ignored in counts mode: the rows do not change
@@ -1292,10 +1295,36 @@ chk "todo: shown on a COMPLIANT e-mail too (alert-on always)" bash -c "grep -q '
 chk "todo: same 4 lines on a COMPLIANT e-mail" bash -c "diff <(sed -n 1,5p '$TD/mon.plain') <(sed -n 1,5p '$TD/comp.plain')"
 
 echo "== alert e-mail: Due count tile (latest weekly or latest monthly DUE, each server once)"
-chk "due tile: Monday text counts have 'Due: 1 (weekly 0, monthly 1)' right after Not yet due" bash -c "grep -A1 '^Not yet due: ' '$TD/mon.plain' | grep -qx 'Due: 1 (weekly 0, monthly 1)'"
-chk "due tile: Monday HTML body has the Due tile with 1 and 'weekly 0, monthly 1'" grep -qF '>Due</div><div style="font-size:18px;font-weight:700;">1</div><div style="font-size:11px;color:#667085;white-space:nowrap;">weekly 0, monthly 1</div>' "$TD/mon.html"
-chk "due tile: Monday Due count = servers with latest weekly or monthly DUE in the JSON output (1)" jq -e '[.rows[] | select(.latest_weekly.st == "DUE" or .latest_monthly.st == "DUE")] | length == 1' "$OUT/todo_mon.out"
+chk "due tile: Monday text counts have 'Due: 0 (weekly 0, monthly 0)' right after Not yet due (fresh-pg's monthly day was before it was created)" bash -c "grep -A1 '^Not yet due: ' '$TD/mon.plain' | grep -qx 'Due: 0 (weekly 0, monthly 0)'"
+chk "due tile: Monday HTML body has the Due tile with 0 and 'weekly 0, monthly 0'" grep -qF '>Due</div><div style="font-size:18px;font-weight:700;">0</div><div style="font-size:11px;color:#667085;white-space:nowrap;">weekly 0, monthly 0</div>' "$TD/mon.html"
+chk "due tile: Monday Due count = servers with latest weekly or monthly DUE in the JSON output (0)" jq -e '[.rows[] | select(.latest_weekly.st == "DUE" or .latest_monthly.st == "DUE")] | length == 0' "$OUT/todo_mon.out"
+chk "due tile: Monday fresh-pg (created 09 Dec, after the 06 Dec monthly day) shows Latest monthly NOT YET DUE with first due 03 Jan 2027" jq -e '.rows[] | select(.identifier == "fresh-pg") | .latest_monthly.text == "NOT YET DUE (first due Sun 03 Jan 2027)" and .status == "COMPLIANT"' "$OUT/todo_mon.out"
 chk "due tile: a COMPLIANT e-mail shows the Due tile too" bash -c "grep -q '^Due: [0-9]' '$TD/comp.plain' && grep -q '>Due</div>' '$TD/comp.html'"
+
+echo "== Due and NOT YET DUE rules: DUE only when the team can act; new servers count from day 1"
+# dr NAME CLOCK_UTC EXTRA TOL ARGS...: frozen clock, mock extra servers, JSON to stdout
+dr() { local name="$1" clk="$2" ex="$3" tol="$4"; shift 4; local fn; fn="$(/bin/date -u -d "$clk" +%s)"
+       FAKE_NOW="$fn" MOCK_NOW="$fn" MOCK_EXTRA="$ex" t "dr_$name" 0 fleet -P prod -r us-east-1 -F json --tolerance-days "$tol" "$@"; }
+# (a) Monday 14 Dec 2026 06:00 IST, tolerance 2: dec11-pg created Fri 11 Dec, after the first-Sunday monthly day (Sun 06 Dec)
+dr mon '2026-12-14 00:30:00' due_rules 2
+rowt dr_mon dec11-pg '.created == "2026-12-11 00:00 UTC" and .status == "COMPLIANT" and .gaps == "" and .latest_monthly.st == "NOT YET DUE" and .latest_monthly.text == "NOT YET DUE (first due Sun 03 Jan 2027)"'
+rowt dr_mon dec11-pg '(.latest_weekly.st != "DUE") and (.latest_monthly.st != "DUE")'
+chk "due rules (a): dec11-pg is not in the Due list (latest weekly / monthly DUE)" jq -e '[.rows[] | select(.latest_weekly.st == "DUE" or .latest_monthly.st == "DUE") | .identifier] | index("dec11-pg") == null' "$OUT/dr_mon.out"
+# (b) twodays-pg: 2 days old, dailies fine -> COMPLIANT and counted in the %
+rowt dr_mon twodays-pg '.age_days == 2 and .status == "COMPLIANT" and .daily.have == .daily.need and .daily.need > 0 and (.not_yet_due | test("full on"))'
+# (d) oldnoweekly-pg: created long before Sat 12 Dec, weekly window still open (tolerance 2) and no weekly point -> Latest weekly DUE, counted in Due
+rowt dr_mon oldnoweekly-pg '.latest_weekly.st == "DUE" and .latest_weekly.text == "DUE"'
+chk "due rules (d): oldnoweekly-pg is in the Due list" jq -e '[.rows[] | select(.latest_weekly.st == "DUE" or .latest_monthly.st == "DUE") | .identifier] | index("oldnoweekly-pg") != null' "$OUT/dr_mon.out"
+mkdir -p "$OUT/dr_csv"
+dr moncsv '2026-12-14 00:30:00' due_rules 2 -F csv -o "$OUT/dr_csv"
+chk "due rules: CSV Latest monthly of dec11-pg is NOT YET DUE (first due Sun 03 Jan 2027)" bash -c "grep '\"dec11-pg\"' \"$(ls $OUT/dr_csv/*.csv | grep -vE '_(backups|orphaned_snapshots|manual_older_than_[0-9]+d)\.csv$' | head -1)\" | grep -q '\"NOT YET DUE (first due Sun 03 Jan 2027)\"'"
+# (c) today-pg created today (midnight UTC): nothing owed yet -> NOT YET DUE, left out of the %
+dr today '2026-12-14 00:30:00' today_new 2
+rowt dr_today today-pg '.age_days == 0 and .status == "NOT YET DUE" and .daily.need == 0 and .weekly.need == 0 and .monthly.need == 0'
+jqt dr_today '.totals.not_yet_due == 1' "$OUT/dr_today.out"
+# (e) Tuesday 15 Dec 2026: dec11-noweekly-pg created Fri 11 Dec with no weekly plan; the Sat 12 Dec window (tolerance 1) closed Mon 14 Dec 00:00 UTC
+dr tue '2026-12-15 12:00:00' due_rules 1
+rowt dr_tue dec11-noweekly-pg '.created == "2026-12-11 00:00 UTC" and .status == "NON-COMPLIANT" and .latest_weekly.st == "MISSED" and (.gaps | test("weekly 0/1 missing Sat 12 Dec"))'
 
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"

@@ -26,7 +26,7 @@
 #           a catch-up point counts like a regular one
 #   weekly-weekday, monthly-rule and tolerance-days are ignored. Gaps read like "weekly 3/4 in last 30d".
 # Role (global_role column): replica | secondary (global DB member) | primary (everything else, v1.7.0; was none) | unknown (global clusters unreadable).
-# Status: COMPLIANT | NON-COMPLIANT (gaps column) | NOT YET DUE (resource too young) | UNKNOWN (a call failed).
+# Status: COMPLIANT | NON-COMPLIANT (gaps column) | NOT YET DUE (no backup owed yet, about the first day) | UNKNOWN (a call failed).
 # Config (v1.7.1): every setting comes from ONE file, rds_backup_compliance_report.conf next to the script (required;
 #   --config FILE uses another complete file instead). CLI options override it. There are no setting values in this
 #   script or in lib/. --check-config validates the files and shows each setting's source.
@@ -80,7 +80,7 @@ WEEKLY_MIN_DAYS=""; WEEKLY_MAX_DAYS=""; MONTHLY_MIN_DAYS=""; MONTHLY_MAX_DAYS=""
 WEEKLY_WEEKDAY=""; MONTHLY_RULE=""; TOLERANCE_DAYS=""; WEEKLY_WINDOW_DAYS=""; PARALLEL=""
 DAILY_RETENTION_DAYS=""; WEEKLY_RETENTION_DAYS=""; MONTHLY_RETENTION_DAYS=""; RET_TOLERANCE_DAYS=""
 NC_ONLY=""; HTML_ROW_BATCH=""; FAIL_ON_NC=""; SAVE_DATA=""; LOG_FILE=""; AWS_TIMEOUT=""; MAX_ATTEMPTS=""; KEEP_REPORTS=""
-ALERT_FROM=""; ALERT_ON=""; MAIL_TIMEOUT=""; ATTACH_HTML=""; ATTACH_CSV=""; ATTACH_PREFIX=""
+ALERT_FROM=""; ALERT_ON=""; ALERT_ON_DUE=""; MAIL_TIMEOUT=""; ATTACH_HTML=""; ATTACH_CSV=""; ATTACH_PREFIX=""
 CONFIG_FILE=""; CONFIG_AUTO=0; CHECK_CONFIG=0; ALERT_TEST=0
 BG_PIDS=(); SCAN_PAR=0; HAVE_WAIT_N=0
 KEEP_WORKDIR=0; FULL_CSV=0; DRY_RUN=0; VERBOSE=0; SAVE_DATA_FILE=""; MERGE=0
@@ -180,6 +180,7 @@ E-mail (sendmail preferred: HTML body, text fallback, optional attachments; mail
       --alert-email ADDR    E-mail the summary to ADDR; repeatable or comma-separated; empty = off      [$(IFS=$j; echo "${ALERT_EMAILS[*]}")]
       --alert-from ADDR     From address                                                                [$ALERT_FROM]
       --alert-on WHEN       noncompliant (NON-COMPLIANT found or AWS errors) | always                   [$ALERT_ON]
+      --alert-on-due YES|NO yes = also send (alert-on=noncompliant) when servers are due and nothing failed   [$(yn "$ALERT_ON_DUE")]
       --attach-html YES|NO  Attach the interactive HTML report (sendmail)                               [$(yn "$ATTACH_HTML")]
       --attach-csv YES|NO   Attach the compliance CSV (sendmail)                                        [$(yn "$ATTACH_CSV")]
       --email-latest-due YES|NO  Deprecated, ignored (kept so older cron lines keep working)
@@ -312,6 +313,7 @@ set_opt_apply() {
             for e in "${ALERT_EMAILS[@]}"; do email_ok "$e" || die 1 "Invalid --alert-email address: $e"; done ;;
         alert-from) [[ -z "$v" ]] || email_ok "$v" || die 1 "Invalid --alert-from address: $v"; ALERT_FROM="$v" ;;
         alert-on) case "${v,,}" in noncompliant|always) ALERT_ON="${v,,}" ;; *) die 1 "--alert-on must be noncompliant or always (got '$v')" ;; esac ;;
+        alert-on-due) bool_set ALERT_ON_DUE --alert-on-due "$v" ;;
         attach-html) bool_set ATTACH_HTML --attach-html "$v" ;;
         attach-csv) bool_set ATTACH_CSV --attach-csv "$v" ;;
         email-latest-due) ;;   # removed: an old conf line is accepted and ignored
@@ -384,6 +386,8 @@ parse_args() {
         usage; exit 0
     fi
     load_config "$CONFIG_FILE"
+    # alert-on-due is optional: a conf without it (before this setting existed) behaves as yes.
+    [[ -n "$ALERT_ON_DUE" ]] || ALERT_ON_DUE=1
     CUR_SRC="CLI"
     while (( $# )); do
         case "$1" in
@@ -402,7 +406,7 @@ parse_args() {
             --full-csv) FULL_CSV=1 ;; --keep-workdir) KEEP_WORKDIR=1 ;; --dry-run) DRY_RUN=1 ;; -v|--verbose) VERBOSE=1 ;;
             --save-data) set_opt save-data yes; if [[ $# -ge 2 && "$2" != -* ]]; then SAVE_DATA_FILE="$2"; shift; fi ;;
             --merge) MERGE=1; while [[ $# -ge 2 && "$2" != -* ]]; do MERGE_ARGS+=("$2"); shift; done ;;
-            --check-mode|--daily|--daily-max-age|--weekly|--monthly|--yearly|--weekly-days|--monthly-max-days|--monthly-days|--daily-retention-days|--weekly-retention-days|--monthly-retention-days|--retention-tolerance-days|--weekly-weekday|--monthly-rule|--tolerance-days|--parallel|--weekly-window-days|--prefix|--tz|--aws-timeout|--max-attempts|--manual-older-than|--snapshot-price-per-gb|--replica-exempt-engines|--exceptions|--keep-reports|--html-row-batch|--alert-email|--alert-from|--alert-on|--attach-html|--attach-csv|--attach-prefix|--mail-timeout)
+            --check-mode|--daily|--daily-max-age|--weekly|--monthly|--yearly|--weekly-days|--monthly-max-days|--monthly-days|--daily-retention-days|--weekly-retention-days|--monthly-retention-days|--retention-tolerance-days|--weekly-weekday|--monthly-rule|--tolerance-days|--parallel|--weekly-window-days|--prefix|--tz|--aws-timeout|--max-attempts|--manual-older-than|--snapshot-price-per-gb|--replica-exempt-engines|--exceptions|--keep-reports|--html-row-batch|--alert-email|--alert-from|--alert-on|--alert-on-due|--attach-html|--attach-csv|--attach-prefix|--mail-timeout)
                 need_arg "$1" $#; set_opt "${1#--}" "$2"; shift ;;
             --email-latest-due) if [[ $# -ge 2 && "$2" != -* ]]; then shift; fi ;;   # removed: accepted and ignored
             --email-latest-due=*) ;;                                              # removed: accepted and ignored
@@ -542,7 +546,7 @@ setting_value() {
         format) (IFS=,; echo "${FORMATS[*]}") ;; output-dir) echo "$OUTPUT_DIR" ;; tz) echo "$DISPLAY_TZ" ;;
         non-compliant-only) yn "$NC_ONLY" ;; html-row-batch) echo "$HTML_ROW_BATCH" ;; log-file) echo "$LOG_FILE" ;; manual-older-than) echo "${MANUAL_OLDER:-(empty = off)}" ;;
         snapshot-price-per-gb) echo "$SNAP_PRICE" ;; keep-reports) if (( KEEP_REPORTS )); then echo "$KEEP_REPORTS days"; else echo "0 = keep all"; fi ;;
-        alert-email) (IFS=,; echo "${ALERT_EMAILS[*]:-(empty = off)}") ;; alert-from) echo "$ALERT_FROM" ;; alert-on) echo "$ALERT_ON" ;;
+        alert-email) (IFS=,; echo "${ALERT_EMAILS[*]:-(empty = off)}") ;; alert-from) echo "$ALERT_FROM" ;; alert-on) echo "$ALERT_ON" ;; alert-on-due) yn "$ALERT_ON_DUE" ;;
         attach-html) yn "$ATTACH_HTML" ;; attach-csv) yn "$ATTACH_CSV" ;; attach-prefix) echo "$ATTACH_PREFIX" ;;
         exceptions) echo "$EXC_FILE" ;; weekly) echo "$WEEKLY" ;;
         weekly-window-days) echo "${WEEKLY_WINDOW_DAYS:-= weekly-retention-days ($WEEKLY_RETENTION_DAYS)}" ;;
@@ -702,9 +706,9 @@ alert_bodies() {
     local data="$1" host="$2" when="$3" text_out="$4" html_out="$5" tool
     tool="$SCRIPT_NAME v$SCRIPT_VERSION"
     render json "$data" | jqv -r -f "$LIBDIR/alert_email.jq" --arg mode text --arg host "$host" \
-        --arg tool "$tool" --arg when "$when" >"$text_out" || return 1
+        --arg tool "$tool" --arg when "$when" --argjson tz_offset "$TZ_OFFSET" >"$text_out" || return 1
     render json "$data" | jqv -r -f "$LIBDIR/alert_email.jq" --arg mode html --arg host "$host" \
-        --arg tool "$tool" --arg when "$when" >"$html_out" || return 1
+        --arg tool "$tool" --arg when "$when" --argjson tz_offset "$TZ_OFFSET" >"$html_out" || return 1
     return 0
 }
 # send_alerts [test]: build the HTML+text summary and e-mail it to alert-email. With
@@ -731,12 +735,18 @@ send_alerts() {
     else
         sum="$(render json "$WORK/data.json" | jqv -c --argjson aws_fails "$AWS_FAILS" '
             ([.regions[]? | select(.status == "error")] | length) as $re | ([.rows[] | select(.status == "UNKNOWN")] | length) as $un
-            | {t: .totals, nc: .totals.non_compliant, err: ($re + $un), re: $re, un: $un}')" || { log_warn "E-mail: building the summary failed"; return 0; }
+            | ([.rows[]? | select((.latest_weekly.st // "") == "DUE" or (.latest_monthly.st // "") == "DUE")] | length) as $due
+            | {t: .totals, nc: .totals.non_compliant, err: ($re + $un), re: $re, un: $un, due: $due}')" || { log_warn "E-mail: building the summary failed"; return 0; }
         if [[ "$ALERT_ON" == noncompliant && "$(jqv -r '.nc + .err' <<<"$sum")" == 0 ]]; then
-            log_info "E-mail: not sent (alert-on=noncompliant and everything is compliant)"; return 0
+            if (( ALERT_ON_DUE )) && [[ "$(jqv -r '.due' <<<"$sum")" != 0 ]]; then
+                log_info "E-mail: sending because servers are due (alert-on-due=yes)"
+            else
+                log_info "E-mail: not sent (alert-on=noncompliant and everything is compliant)"; return 0
+            fi
         fi
-        subject="[$PREFIX] $(jqv -r 'if .nc > 0 then "NON-COMPLIANT" elif .err > 0 then "ERRORS" else "COMPLIANT" end
-            + ": \(.nc) non-compliant of \(.t.resources), \(.t.compliance.pct // 0)% compliant"' <<<"$sum")"
+        subject="[$PREFIX] $(jqv -r 'if .nc > 0 then "NON-COMPLIANT" elif .err > 0 then "ERRORS" elif .due > 0 then "DUE" else "COMPLIANT" end
+            + ": \(.nc) non-compliant of \(.t.resources), \(.t.compliance.pct // 0)% compliant"
+            + (if .nc == 0 and .err == 0 and .due > 0 then ", \(.due) due" else "" end)' <<<"$sum")"
         alert_bodies "$WORK/data.json" "$host" "$when" "$text" "$html" \
             || { log_warn "E-mail: building the summary failed"; return 0; }
         # attachments: use a report already written, else render one into the work dir (not listed as a report file)

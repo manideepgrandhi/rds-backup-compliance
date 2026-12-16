@@ -50,10 +50,6 @@ def status_word:
 def col_red: "#b3261e";
 def col_green: "#137333";
 def col_amber: "#b54708";
-def banner_bg:
-  if status_word == "NON-COMPLIANT" then col_red
-  elif status_word == "ERRORS" then col_amber
-  else col_green end;
 def footer:
   "\($tool)"
   + (if $host != "" then " · \($host)" else "" end)
@@ -64,6 +60,15 @@ def due_w: [.rows[]? | select((.latest_weekly.st // "") == "DUE")] | length;
 def due_m: [.rows[]? | select((.latest_monthly.st // "") == "DUE")] | length;
 def due_n: [.rows[]? | select((.latest_weekly.st // "") == "DUE" or (.latest_monthly.st // "") == "DUE")] | length;
 def due_break: "weekly \(due_w), monthly \(due_m)";
+def due_only:
+  status_word == "COMPLIANT" and due_n > 0;
+def banner_word:
+  if due_only then "DUE" else status_word end;
+def banner_bg:
+  if status_word == "NON-COMPLIANT" then col_red
+  elif status_word == "ERRORS" then col_amber
+  elif due_only then col_amber
+  else col_green end;
 def counts_text:
   "Resources: \(.totals.resources)\n"
   + "Compliant: \(.totals.compliant)\n"
@@ -143,10 +148,10 @@ def html_exc:
     + "</div>\n</td></tr>\n"
   end;
 def text_body:
-  status_word as $st
+  banner_word as $st
   | (text_todo,
      "RDS backup compliance: \($st)",
-     "\(.totals.non_compliant) non-compliant of \(.totals.resources) servers, \(.totals.compliance.pct // 0)% compliant",
+     "\(.totals.non_compliant) non-compliant of \(.totals.resources) servers, \(.totals.compliance.pct // 0)% compliant\(if due_only then ", \(due_n) due" else "" end)",
      "",
      "Accounts: \(acct_list)",
      counts_text,
@@ -161,6 +166,61 @@ def text_body:
      "",
      footer);
 
+# ---- DUE SERVERS table (HTML only): servers whose latest weekly or latest monthly slot is DUE (window still open, no
+# backup yet). One row per due slot. Deadline = when that slot's tolerance window closes: UTC midnight at the start of
+# (scheduled day + 1 + tolerance-days), shown in the second time zone ($tz_offset, from the conf tz).
+# The table is left out when no server is due.
+def p2: if . < 10 then "0\(.)" else "\(.)" end;
+def MON_S: ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+def DOW_S: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
+# SECONDS_PER_DAY: unit fact. tz_off: the second time zone's offset in seconds, passed by the script as $tz_offset;
+# when the e-mail body is built straight from a json report (no $tz_offset), it is read back from the report's own
+# generated_utc / generated_local stamps.
+def SECONDS_PER_DAY: 86400;
+def tz_stamp($s): ($s | sub(" [A-Z0-9+:-]+$"; "") | sub(" "; "T") | strptime("%Y-%m-%dT%H:%M") | mktime);
+def tz_off:
+  if ($ARGS.named | has("tz_offset")) then $ARGS.named.tz_offset
+  else tz_stamp(.generated_local) - tz_stamp(.generated_utc) end;
+def deadline($exp_d):
+  ((($exp_d + 1 + .thresholds.tolerance_days) * SECONDS_PER_DAY) + tz_off) as $t
+  | ($t | gmtime) as $g
+  | "\(DOW_S[$g[6]]) \($g[2] | p2) \(MON_S[$g[1]]) \($g[0]) \($g[3] | p2):\($g[4] | p2) \(.thresholds.tz_label)";
+def due_rows:
+  . as $doc
+  | [ .rows[]?
+      | . as $r
+      | (if (($r.latest_weekly.st // "") == "DUE") then {kind: "Weekly", d: $r.latest_weekly.exp_d} else empty end),
+        (if (($r.latest_monthly.st // "") == "DUE") then {kind: "Monthly", d: $r.latest_monthly.exp_d} else empty end)
+      | . as $s
+      | {account: ($r | lab), server: ($r.identifier // ""), region: ($r.region // ""), engine: ($r.engine // ""),
+         due: "\($s.kind) (\(($s.d * SECONDS_PER_DAY | gmtime) as $g | "\(DOW_S[$g[6]]) \($g[2] | p2) \(MON_S[$g[1]])"))",
+         deadline: ($doc | deadline($s.d)),
+         ord: $s.d} ]
+  | sort_by(.ord, .account, .server);
+def due_th($s):
+  "<th align=\"left\" style=\"border:1px solid #f0d58c;background:#fff3c4;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:\(col_amber);\">\($s | @html)</th>";
+def due_td($s; $extra):
+  "<td style=\"border:1px solid #f0d58c;padding:8px 10px;font-size:13px;line-height:1.4;vertical-align:top;\($extra)\">\($s | dash | @html)</td>";
+def html_due_table:
+  due_rows as $rows
+  | if ($rows | length) == 0 then "" else
+    "<tr><td style=\"padding:8px 20px 4px;font-size:14px;font-weight:700;color:\(col_amber);\">DUE SERVERS (\(due_n))</td></tr>\n"
+    + "<tr><td style=\"padding:0 20px 16px;\">\n"
+    + "<table width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"border-collapse:collapse;width:100%;\">\n"
+    + "<thead><tr>" + due_th("Account") + due_th("Server") + due_th("Region") + due_th("Engine") + due_th("Due backup") + due_th("Deadline (\(.thresholds.tz_label))") + "</tr></thead>\n"
+    + "<tbody>\n"
+    + ($rows | map(
+        "<tr>"
+        + due_td(.account; "")
+        + due_td(.server; "font-weight:600;")
+        + due_td(.region; "white-space:nowrap;")
+        + due_td(.engine; "white-space:nowrap;")
+        + due_td(.due; "white-space:nowrap;")
+        + due_td(.deadline; "white-space:nowrap;")
+        + "</tr>"
+      ) | join("\n"))
+    + "\n</tbody></table>\n</td></tr>\n"
+  end;
 def th($s):
   "<th align=\"left\" style=\"border:1px solid #d0d5dd;background:#f2f4f7;padding:8px 10px;font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:#475467;\">\($s | @html)</th>";
 def td($s; $extra):
@@ -189,7 +249,7 @@ def html_body:
   | ("<!DOCTYPE html>\n<html lang=\"en\"><head>\n"
      + "<meta charset=\"utf-8\">\n"
      + "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-     + "<title>RDS backup compliance: \($st | @html)</title>\n"
+     + "<title>RDS backup compliance: \(banner_word | @html)</title>\n"
      + "</head>\n"
      + "<body style=\"margin:0;padding:0;background:#f2f4f7;font-family:Arial,Helvetica,sans-serif;color:#1d2939;\">\n"
      + "<table role=\"presentation\" width=\"100%\" cellspacing=\"0\" cellpadding=\"0\" style=\"background:#f2f4f7;padding:0;\">\n"
@@ -198,8 +258,8 @@ def html_body:
      + html_todo
      + "<tr><td style=\"padding:16px 20px;background:\($bg);color:#ffffff;\">\n"
      + "<div style=\"font-size:11px;letter-spacing:.04em;text-transform:uppercase;opacity:.9;\">RDS backup compliance</div>\n"
-     + "<div style=\"font-size:20px;font-weight:700;margin-top:4px;\">\($st | @html)</div>\n"
-     + "<div style=\"font-size:13px;margin-top:4px;\">\(.totals.non_compliant) non-compliant of \(.totals.resources) servers · \(.totals.compliance.pct // 0)% compliant</div>\n"
+     + "<div style=\"font-size:20px;font-weight:700;margin-top:4px;\">\(banner_word | @html)</div>\n"
+     + "<div style=\"font-size:13px;margin-top:4px;\">\(.totals.non_compliant) non-compliant of \(.totals.resources) servers · \(.totals.compliance.pct // 0)% compliant\(if due_only then " · \(due_n) due" else "" end)</div>\n"
      + "</td></tr>\n"
      + "<tr><td style=\"padding:16px 20px 8px;font-size:14px;line-height:1.5;\">\n"
      + "<div style=\"margin-bottom:10px;\"><b>Accounts:</b> \(acct_list | @html)</div>\n"
@@ -217,6 +277,7 @@ def html_body:
      + "</div>\n"
      + "</td></tr>\n"
      + html_exc
+     + html_due_table
      + (if (nc_rows | length) == 0 and (un_rows | length) == 0 and (re_rows | length) == 0 then
          "<tr><td style=\"padding:8px 20px 16px;font-size:14px;\">No NON-COMPLIANT servers.</td></tr>\n"
        else

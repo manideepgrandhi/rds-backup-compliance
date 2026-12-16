@@ -10,7 +10,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
 // the shipped conf: key -> value (every setting in the file, in order)
 const conf = {}; fs.readFileSync(path.join(ROOT, 'rds_backup_compliance_report.conf'), 'utf8').split('\n').forEach(l => { const m = /^([a-z][a-z-]*)=(.*)$/.exec(l); if (m) conf[m[1]] = m[2]; });
 // statuses of the 15 original presets (schedule mode) as they were in v1.7.2 / before check-mode existed
-const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'NON-COMPLIANT', 'UNKNOWN', 'NOT YET DUE', 'NON-COMPLIANT', 'COMPLIANT'];
+const OLD = ['COMPLIANT', 'NOT YET DUE', 'COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT', 'NON-COMPLIANT', 'NON-COMPLIANT', 'UNKNOWN', 'COMPLIANT', 'NON-COMPLIANT', 'COMPLIANT'];
 (async () => {
   if (shots) fs.mkdirSync(shots, {recursive: true});
   const b = await p.launch({executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox']});
@@ -34,7 +34,7 @@ const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMP
   r = await preset(16); eq([r.status, r.w, r.gaps], ['NON-COMPLIANT', [3, 4, 4, 'FAIL'], 'weekly 3/4 in last 30d'], 'counts: a real miss = weekly 3/4 NON-COMPLIANT');
   ok(/1 more needed/.test(await g.evaluate(() => document.getElementById('right').innerHTML)), 'real miss shows "1 more needed"');
   r = await preset(17); eq([r.status, r.m], ['COMPLIANT', [12, 12, 'OK']], 'counts: monthly catch-up = 12/12 COMPLIANT');
-  r = await preset(18); eq([r.status, r.w[3], r.m[2], r.d], ['NOT YET DUE', 'DUE', 'DUE', 'OK'], 'counts: young cluster NOT YET DUE (weekly, monthly), daily OK');
+  r = await preset(18); eq([r.status, r.w[3], r.m[2], r.d], ['COMPLIANT', 'DUE', 'DUE', 'OK'], 'counts: young cluster COMPLIANT (owes backups, all found; weekly, monthly still building up), daily OK');
   ok(/NOT YET DUE until/.test(r.right), 'counts: young cluster explanation gives the due date');
   // conf form: the check-mode select, and the three ignored settings are greyed in counts mode only
   await preset(0);
@@ -51,13 +51,13 @@ const OLD = ['COMPLIANT', 'NOT YET DUE', 'NOT YET DUE', 'NOT YET DUE', 'NON-COMP
   // a bad value is refused like the script does
   await g.evaluate(() => { const o = document.getElementById('c_check-mode'); o.add(new Option('weekly', 'weekly')); o.value = 'weekly'; o.dispatchEvent(new Event('input', {bubbles: true})); }); await sleep(60);
   ok(/check-mode must be schedule or counts/.test(await g.evaluate(() => document.getElementById('right').textContent)), 'bad check-mode: the script would not run');
-  // settings reference: the 45 conf keys, check-mode first in Schedule, defaults equal the conf file
+  // settings reference: the 46 conf keys, check-mode first in Schedule, defaults equal the conf file
   await g.evaluate(() => window.__tabs.showTab('settings')); await sleep(250);
   const ref = await g.evaluate(() => ({intro: document.querySelector('#tab-ref .runintro').textContent, sets: [...document.querySelectorAll('#tab-ref .set')].map(s => ({k: s.querySelector('code.key').textContent, d: s.querySelector('.dflt code').textContent, g: s.dataset.g, kind: s.dataset.kind, txt: s.textContent}))}));
   const keys = ref.sets.map(s => s.k).filter(k => /^[a-z][a-z-]*$/.test(k) && k in conf);
-  eq(Object.keys(conf).length, 45, 'the shipped conf has 45 settings');
-  eq(keys.slice().sort(), Object.keys(conf).sort(), 'the Settings reference lists exactly the 45 conf keys');
-  ok(/45 key=value settings/.test(ref.intro), 'intro says 45 settings: ' + ref.intro.slice(0, 160));
+  eq(Object.keys(conf).length, 46, 'the shipped conf has 46 settings');
+  eq(keys.slice().sort(), Object.keys(conf).sort(), 'the Settings reference lists exactly the 46 conf keys');
+  ok(/46 key=value settings/.test(ref.intro), 'intro says 46 settings: ' + ref.intro.slice(0, 160));
   eq(ref.sets.filter(s => s.g === 'schedule')[0].k, 'check-mode', 'check-mode is the first Schedule setting (as in the conf)');
   ref.sets.forEach(s => { if (s.k in conf) { const want = conf[s.k] === '' ? '(empty)' : conf[s.k]; ok(s.d === want, 'default of ' + s.k + ' is ' + s.d + ', conf has ' + want); } });
   const get = k => ref.sets.find(s => s.k === k) || {txt: ''};

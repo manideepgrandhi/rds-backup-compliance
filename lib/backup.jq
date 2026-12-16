@@ -118,7 +118,7 @@ def anmap: (([.accounts[] | {key: .account, value: (.name // "")}] | from_entrie
 # A day whose tolerance window has not closed yet and has no point is pending (not expected yet).
 # $n: number of days expected (null = all candidates above $low). Days on or before $cday (creation day) are never expected.
 # Returns {have, need, target, _days, missing}: have = expected days with a point, need = expected days,
-# target = days the full schedule needs. need < target means the resource is too young for the full schedule (DUE).
+# target = days the full schedule needs. need < target means the resource is still building up (schedule status DUE).
 def sched($cand; $pts; $tol; $n; $low; $cday):
   # hit: a point within the day +/- tol. closed: the tolerance window has ended. A day still open without a point
   # is dropped (not expected yet); then the newest $n days (or those after $low) are kept and days up to creation removed.
@@ -128,26 +128,30 @@ def sched($cand; $pts; $tol; $n; $low; $cday):
   | [ $full[] | select(.d > $cday) ] as $exp
   | {have: ([ $exp[] | select(.hit) ] | length), need: ($exp | length), target: ($full | length), _days: [ $exp[].d ],
      missing: [ $exp[] | select(.hit | not) | .d ] | reverse};
-# stx(sched result): FAIL (a point missing), DUE (fewer days expected than the target: resource too young), else OK.
+# stx(sched result): FAIL (a point missing), DUE (fewer days expected than the target: still building up), else OK.
 def stx($c): if $c.have < $c.need then "FAIL" elif $c.need < $c.target then "DUE" else "OK" end;
 
 # last_due(month index; weekday; today): latest first-<weekday> of a month on or before today.
 def last_due($mi; $wd; $today): firstdow($mi; $wd) as $d
   | if $d <= $today then $d else firstdow($mi - 1; $wd) end;
-# last_check(point epochs; expected day; tolerance; creation day): did the latest expected
+# last_check(point epochs; expected day; tolerance; creation day; next scheduled day after creation): did the latest expected
 # weekly / monthly day land? Uses the same UTC day +/- tolerance window as sched().
-# A day still open without a point, or a day on or before creation, is DUE. Never changes Status.
-# iso is the UTC date of the newest point of that class ("" when there is none, or when DUE).
-def last_check($pts; $due; $tol; $cday):
+# DUE only when the team can still act: the scheduled day is after the creation day, its tolerance window is still open
+# and no point has landed. A scheduled day on or before creation is not owed by this server: NOT YET DUE (next_d = the
+# first scheduled day after creation). Never changes Status.
+# iso is the UTC date of the newest point of that class ("" when there is none, or when DUE / NOT YET DUE).
+def last_check($pts; $due; $tol; $cday; $next):
   (if ($pts | length) == 0 then null else ($pts | max) end) as $newest
   | (if $newest == null then "" else ($newest | day | diso) end) as $iso
   | any($pts[]; . >= ($due - $tol) * SECONDS_PER_DAY and . < ($due + 1 + $tol) * SECONDS_PER_DAY) as $hit
   | ((($due + 1 + $tol) * SECONDS_PER_DAY) <= $now) as $closed
-  | if ($due <= $cday) or (($hit | not) and ($closed | not)) then {st: "DUE", iso: "", exp_d: $due}
+  | if $due <= $cday then {st: "NOT YET DUE", iso: "", exp_d: $due, next_d: $next}
     elif $hit then {st: "OK", iso: $iso, exp_d: $due}
+    elif $closed | not then {st: "DUE", iso: "", exp_d: $due}
     else {st: "MISSED", iso: $iso, exp_d: $due} end;
-# last_txt(last_check result): cell text is only the result word (OK / MISSED / DUE / N/A / UNKNOWN).
-def last_txt($x): $x.st;
+# last_txt(last_check result): cell text is the result word (OK / MISSED / DUE / NOT YET DUE / N/A / UNKNOWN);
+# NOT YET DUE adds the first scheduled day this server owes, e.g. "NOT YET DUE (first due Sun 03 Jan 2027)".
+def last_txt($x): if $x.st == "NOT YET DUE" and $x.next_d != null then "NOT YET DUE (first due \($x.next_d | dshort) \($x.next_d | dgm | .[0]))" else $x.st end;
 # last_na / last_unk: N/A and UNKNOWN rows (replicas / unreadable), with the same object shape.
 def last_na: {st: "N/A", iso: "", exp_d: null, text: "N/A"};
 def last_unk: {st: "UNKNOWN", iso: "", exp_d: null, text: "UNKNOWN"};
@@ -231,10 +235,13 @@ def evaluate:
   ($daily | fin) as $daily | ($wmy | map_values(fin)) as $wmy
   # latest weekly / latest monthly: latest expected scheduled day (weekday / first-<day>), even in counts mode.
   # N/A and UNKNOWN follow the weekly/monthly check; these results never go into $sts (Status is unchanged).
+  # next weekly / monthly scheduled day after the creation day: the first one this server owes (shown when NOT YET DUE)
+  | (($cday + 1) as $f | $f + (($wd - ($f | dow) + DAYS_PER_WEEK) % DAYS_PER_WEEK)) as $wnext
+  | ([ range(0; 3) | firstdow(($cday | dgm | .[0] * MONTHS_PER_YEAR + .[1]) + .; $md) | select(. > $cday) ] | first) as $mnext
   | (if $wmy.weekly.st == "N/A" then last_na elif $wmy.weekly.st == "UNKNOWN" then last_unk
-     else last_check($wp; $lastw; $tol; $cday) | . + {text: last_txt(.)} end) as $lw
+     else last_check($wp; $lastw; $tol; $cday; $wnext) | . + {text: last_txt(.)} end) as $lw
   | (if $wmy.monthly.st == "N/A" then last_na elif $wmy.monthly.st == "UNKNOWN" then last_unk
-     else last_check($mp; last_due($mi; $md; $today); $tol; $cday) | . + {text: last_txt(.)} end) as $lm
+     else last_check($mp; last_due($mi; $md; $today); $tol; $cday; $mnext) | . + {text: last_txt(.)} end) as $lm
   # mtxt(schedule; result): missing days as text (months for monthly, "Sat 24 Oct" for the others)
   | def mtxt($k; $c): if $k == "monthly" then [ $c.missing[] | mlabel ] else [ $c.missing[] | dshort ] end | join(", ");
   ([ ($daily | select(.st == "FAIL") | .gap),
@@ -300,8 +307,10 @@ def evaluate:
           + (if ($old | length) > 0 then "; \($old | length) older than \($r.retention // 0)d, oldest \($old[0].id) (\(($now - $old[0].created_epoch) / SECONDS_PER_DAY | floor)d)" else "" end) end) as $ort
   # rset(class): distinct retentions of the counted points of one class, like "30d, 35d"
   | def rset($k): [ $rps[] | select(.class == $k) | .ret ] | unique | map("\(.)d") | join(", ");
-  # status precedence: any FAIL -> NON-COMPLIANT, else any UNKNOWN -> UNKNOWN, else any DUE -> NOT YET DUE
-  # (resource too young for the full schedule; not counted in the compliance %), else COMPLIANT
+  # status precedence: any FAIL -> NON-COMPLIANT, else any UNKNOWN -> UNKNOWN, else NOT YET DUE only when no backup is
+  # owed yet at all (every daily / weekly / monthly check has need 0: nothing expected so far), else COMPLIANT.
+  # A server that is still building up (need < target) but has every backup owed so far is COMPLIANT and counted in the %.
+  ([ $daily, $wmy.weekly, $wmy.monthly ] | all((.need // 0) == 0) and $daily.st != "N/A") as $nothing_owed |
   { account_id: $r.account_id, region: $r.region, identifier: $r.id, type: $r.type, engine: $r.engine,
       engine_version: $r.engine_version, global_cluster: ($r.global_cluster // ""), global_role: (if ($r.global_role // "none") == "none" then "primary" else $r.global_role end),   # v1.6.1: "none" (older saved data) is shown as primary
       created: ($r.created_epoch | utc), created_epoch: $r.created_epoch,
@@ -311,7 +320,7 @@ def evaluate:
       monthly: ($wmy.monthly | del(._days, .full_d)), yearly: ($wmy.yearly | del(._days, .full_d)),
       latest_weekly: $lw, latest_monthly: $lm,
       status: (if any($sts[]; . == "FAIL") then "NON-COMPLIANT" elif any($sts[]; . == "UNKNOWN") then "UNKNOWN"
-               elif any($sts[]; . == "DUE") then "NOT YET DUE" else "COMPLIANT" end),
+               elif $nothing_owed then "NOT YET DUE" else "COMPLIANT" end),
       gaps: $gaps,
       not_yet_due: ([ ({k: "daily", v: $daily}, ($wmy | to_entries[] | {k: .key, v: .value})) | select(.v.full_on != null) | "\(.k) full on \(.v.full_on)" ] | join("; ")),
       warnings: (if ($mis | length) == 0 then "" else "retention doesn't match: \($mis | length) recovery point\(if ($mis | length) == 1 then "" else "s" end) ("

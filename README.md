@@ -33,8 +33,8 @@ A quick look on the screen: `./rds_backup_compliance_report.sh -F text -o '' --n
 
 | Status | Meaning |
 |---|---|
-| **COMPLIANT** | Every check that applies passes. |
-| **NOT YET DUE** | The server is too new to have the full set of backups, but it has one for every scheduled day since it was created. The report says when each check will be full. These servers are left out of the compliance percentage. |
+| **COMPLIANT** | Every backup owed so far is there. A new server counts from day 1: once it owes a backup and nothing owed is missing, it is COMPLIANT. |
+| **NOT YET DUE** | No backup is owed yet: nothing was expected so far, which is about the first day after the server was created. These servers are left out of the compliance percentage. A new server that already owes backups and has them all is **COMPLIANT** and counted in the percentage, even while its daily, weekly or monthly history is still building up (shown as `4/4 so far (target 7)`). The `not_yet_due` column still says when each check will be full. |
 | **NON-COMPLIANT** | At least one check fails. The **Gaps** column lists what is missing, for example `weekly 4/5 missing Sat 24 Oct`. |
 | **UNKNOWN** | A needed AWS call was denied or failed, for example `backup:ListRecoveryPointsByBackupVault`. |
 
@@ -81,6 +81,10 @@ What to do:
 ```
 
 The lines are fixed text, so the box needs no setting and adds none to the conf.
+
+**DUE SERVERS table in the alert e-mail:** the HTML body lists the servers whose latest weekly or latest monthly backup is DUE (the window is still open and no backup is there yet) in an amber table above the NON-COMPLIANT servers table. Columns: Account, Server, Region, Engine, Due backup (for example `Weekly (Sat 12 Dec)`) and Deadline, the time the window closes, in the conf time zone (`Deadline (IST)`). A server due for both weekly and monthly has one row for each. The table is left out when no server is due.
+
+With `alert-on=noncompliant`, the e-mail is also sent when servers are due even if no server is NON-COMPLIANT and no AWS call failed, so the team hears about it while the window is still open. The optional `alert-on-due` setting controls this: `yes` (shipped) sends it, `no` keeps the old behaviour. If the line is missing from an older conf, it counts as `yes`. A due-only e-mail has the subject `[rds_backup_compliance] DUE: 0 non-compliant of N, P% compliant, D due` and an amber DUE banner, in the HTML body and the plain-text fallback.
 
 ## Exit codes
 
