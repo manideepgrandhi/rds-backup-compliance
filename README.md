@@ -1,6 +1,6 @@
 # rds-backup-compliance
 
-`rds_backup_compliance_report.sh` (v1.13.0) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
+`rds_backup_compliance_report.sh` (v1.14.0) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
 
 **What it checks**
 - **Daily:** RDS automated backups (7 days kept, one on each of the last 7 days, newest one not older than 26 hours).
@@ -119,3 +119,4 @@ The two HTML pages are not hosted. GitHub shows their source, so download them a
 | v1.11.0 | 12 Dec 2026 | Alert e-mail starts with a "What to do" box of four fixed instruction lines; alert e-mail Due count tile (weekly / monthly breakdown); HTML Issue filter has one **Due** option for servers whose latest weekly or monthly slot is DUE, and the Latest weekly / monthly missed options are removed |
 | v1.12.0 | 15 Dec 2026 | Short default CSV (25 columns: account, server, status, schedule statuses with found / expected numbers, latest weekly / monthly, retention, backup plans, gaps, warnings); every column with `--full-csv`; "Global secondaries: daily only" shown only when a secondary or replica is not exempt; shipped `all-regions=no`; new Due wording and light purple Exception servers box in the alert e-mail; author line in the shell scripts |
 | v1.13.0 | 16 Dec 2026 | DUE only when the team can act (a latest weekly / monthly slot is DUE only if its scheduled day is after the server was created, its window is still open and no backup has landed; otherwise `NOT YET DUE (first due ...)`); new servers count from day 1 (NOT YET DUE only while no backup is owed yet, then COMPLIANT and counted in the %); amber DUE SERVERS table in the alert e-mail above the NON-COMPLIANT servers table (Account, Server, Region, Engine, Due backup, Deadline (IST)); `alert-on-due` (optional, default yes) sends the e-mail when only due servers exist |
+| v1.14.0 | 16 Dec 2026 | Exceptions can cover only some backup types (daily / weekly / monthly / yearly, or all); a failure the exception does not cover stays NON-COMPLIANT; UNKNOWN is never excused by a typed exception; old `backup` lines unchanged |

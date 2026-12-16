@@ -2,7 +2,7 @@
 
 This is the long version of the [README](README.md): every rule, setting, output and note in one place. Plain-English release notes are in [CHANGELOG.md](CHANGELOG.md) and on the [What's new](https://manideepgrandhi.github.io/rds-backup-compliance/) page. The technical version notes are at the end of this file.
 
-`rds_backup_compliance_report.sh` v1.13.0 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
+`rds_backup_compliance_report.sh` v1.14.0 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
 
 ## Contents
 
@@ -469,6 +469,8 @@ tests/validate_cli.py            # checks that every field read exists in the bu
 
 Technical notes for each version, kept as they were in the README. The plain-English version of the same releases is in [CHANGELOG.md](CHANGELOG.md).
 
+- **1.14.0**
+  - Exceptions: the 3rd field of `compliance_exceptions.conf` can name the backup types covered (`daily`, `weekly`, `monthly`, `yearly`, comma-separated) or `all`; legacy `backup` / `patch,backup` mean `all`. Only failures of covered types are excused; any other failure keeps the server NON-COMPLIANT (`exception` = `partial`, NOT EXCUSED in the e-mail and reports). A typed exception never excuses UNKNOWN.
 - **1.13.0**
   - Latest weekly / monthly: DUE only when the scheduled day is after the creation day, the window is still open and no backup has landed; a slot on or before creation shows `NOT YET DUE (first due ...)`.
   - New servers count from day 1: NOT YET DUE only while no backup is owed yet.
