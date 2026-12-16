@@ -1120,6 +1120,8 @@ var REF_GROUPS = [
     accepts: "One plain address, or empty.", flag: "<code>--alert-from ADDR</code>" },
   { k: "alert-on", def: "noncompliant", kind: "ops", what: "<code>noncompliant</code> = send only when a server is NON-COMPLIANT or an AWS call failed (UNKNOWN rows or failed regions); servers covered by an exception count as compliant. <code>always</code> = send after every run.",
     accepts: "noncompliant or always (any case); anything else stops the run (exit 1).", flag: "<code>--alert-on WHEN</code>" },
+  { k: "alert-on-due", def: "yes", kind: "ops", what: "<code>yes</code> = with <code>alert-on=noncompliant</code>, also send the e-mail when servers are due (latest weekly or monthly backup window still open, no backup yet) even if no server is NON-COMPLIANT and no AWS call failed. <code>no</code> = do not. Optional: if the line is missing, it counts as yes.",
+    accepts: "yes or no (also 1 / 0, y / n, true / false, on / off, any case).", flag: "<code>--alert-on-due YES|NO</code>" },
   { k: "attach-html", def: "yes", kind: "ops", what: "Attach the interactive HTML report to the alert e-mail. Only sendmail can attach files; mail / mailx send the text body only.",
     accepts: "yes or no (also 1 / 0, y / n, true / false, on / off, any case).", flag: "<code>--attach-html YES|NO</code>" },
   { k: "attach-csv", def: "yes", kind: "ops", what: "Attach the per-server compliance CSV to the alert e-mail. Only sendmail can attach files; mail / mailx send the text body only.",

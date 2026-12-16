@@ -294,6 +294,56 @@ rds_backup_compliance_report.sh v1.7.2 · jumpbox-01 · 2026-11-18 08:12:44 IST
 ```
 The test e-mail body: `Test e-mail from rds_backup_compliance_report.sh v1.7.2 on jumpbox-01 at 2026-11-18 08:12:44 IST. No AWS calls were made.`
 
+**DUE SERVERS table and `alert-on-due`.** The HTML body of the alert e-mail has an amber **DUE SERVERS** table above the NON-COMPLIANT servers table, listing each server whose latest weekly or latest monthly backup is DUE, with the deadline (when the window closes, IST). It is left out when no server is due. With `alert-on=noncompliant`, `alert-on-due=yes` (shipped; also the value when the line is missing) sends the e-mail when servers are due even if nothing is NON-COMPLIANT and no AWS call failed; `alert-on-due=no` does not.
+
+Sample from the test mock, Monday 14 Dec 2026, 6:00 AM IST, `--tolerance-days 2`, prod account with the `due_rules` servers (12 servers, 4 NON-COMPLIANT, 2 due). HTML body, the DUE SERVERS table and the heading under it:
+
+```text
+DUE SERVERS (2)
+Account                       Server             Region     Engine    Due backup           Deadline (IST)
+prod-payments (111111111111)  dec11-noweekly-pg  us-east-1  postgres  Weekly (Sat 12 Dec)  Tue 15 Dec 2026 05:30 IST
+prod-payments (111111111111)  oldnoweekly-pg     us-east-1  postgres  Weekly (Sat 12 Dec)  Tue 15 Dec 2026 05:30 IST
+
+NON-COMPLIANT servers (4)
+```
+
+Due-only case: only `dec11-noweekly-pg` (COMPLIANT, latest weekly DUE), `alert-on=noncompliant`:
+```bash
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on-due no
+```
+```text
+2026-12-14 06:00:00 [INFO] E-mail: sending because servers are due (alert-on-due=yes)
+2026-12-14 06:00:00 [INFO] E-mail sent to dba-team@example.com: [rds_backup_compliance] DUE: 0 non-compliant of 1, 100% compliant, 1 due
+2026-12-14 06:00:00 [INFO] E-mail: not sent (alert-on=noncompliant and everything is compliant)
+```
+The due-only e-mail (plain-text fallback; the HTML body shows the amber DUE banner and the DUE SERVERS (1) table):
+```text
+Subject: [rds_backup_compliance] DUE: 0 non-compliant of 1, 100% compliant, 1 due
+
+What to do:
+  Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter.
+  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
+  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
+  Manual RDS snapshots don't count; use on-demand AWS Backup only.
+
+RDS backup compliance: DUE
+0 non-compliant of 1 servers, 100% compliant, 1 due
+
+Accounts: prod-payments (111111111111)
+Resources: 1
+Compliant: 1
+Non-compliant: 0
+Not yet due: 0
+Due: 1 (weekly 1, monthly 0)
+Unknown: 0
+Compliance: 100% (1 of 1; not yet due not counted)
+
+No NON-COMPLIANT servers.
+
+rds_backup_compliance_report.sh v1.12.0 · jumpbox-01 · 2026-12-14 06:00:00 IST
+```
+
 ### 7. `keep-reports=30` and checking what it will delete
 
 After each run, files in `output-dir` (top level only) whose names start with the prefix and end in `.html`, `.csv`, `.json` or `.txt` are deleted when they are older than `keep-reports` days. Other files are never touched. `--dry-run` previews it: it lists each file the next run would delete, with a count, and deletes nothing (the AWS calls are only printed, not made).

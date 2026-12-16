@@ -82,6 +82,10 @@ What to do:
 
 The lines are fixed text, so the box needs no setting and adds none to the conf.
 
+**DUE SERVERS table in the alert e-mail:** the HTML body lists the servers whose latest weekly or latest monthly backup is DUE (the window is still open and no backup is there yet) in an amber table above the NON-COMPLIANT servers table. Columns: Account, Server, Region, Engine, Due backup (for example `Weekly (Sat 12 Dec)`) and Deadline, the time the window closes, in the conf time zone (`Deadline (IST)`). A server due for both weekly and monthly has one row for each. The table is left out when no server is due.
+
+With `alert-on=noncompliant`, the e-mail is also sent when servers are due even if no server is NON-COMPLIANT and no AWS call failed, so the team hears about it while the window is still open. The optional `alert-on-due` setting controls this: `yes` (shipped) sends it, `no` keeps the old behaviour. If the line is missing from an older conf, it counts as `yes`. A due-only e-mail has the subject `[rds_backup_compliance] DUE: 0 non-compliant of N, P% compliant, D due` and an amber DUE banner, in the HTML body and the plain-text fallback.
+
 ## Exit codes
 
 | Code | Meaning |

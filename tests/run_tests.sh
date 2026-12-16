@@ -694,7 +694,8 @@ chk "shipped conf: no single-# lines (notes use ##, settings are plain key=value
 chk "shipped conf: every line is a ## note, blank, key=value or an account line" bash -c "! grep -vE '^(##.*|[a-z-]+=.*|[0-9]{12} = [a-z-]+)?$' '$SHIPPED' | grep -q ."
 chk "shipped conf: every setting key listed once" bash -c "! grep -E '^[a-z-]+=' '$SHIPPED' | cut -d= -f1 | sort | uniq -d | grep -q ."
 REQ="$(sed -n '/^readonly -a REQUIRED_KEYS=(/,/)$/p' "$SCRIPT" | sed 's/.*(//; s/)//' | tr -s ' \n' '\n' | grep -v '^$' | sort)"
-chk "shipped conf: keys are exactly the script's REQUIRED_KEYS ($(wc -l <<<"$REQ") keys)" test "$(grep -E '^[a-z-]+=' "$SHIPPED" | cut -d= -f1 | sort)" == "$REQ"
+# alert-on-due (optional, counts as yes when missing) is in the shipped conf but not required
+chk "shipped conf: keys are exactly the script's REQUIRED_KEYS plus the optional alert-on-due ($(wc -l <<<"$REQ") + 1 keys)" test "$(grep -E '^[a-z-]+=' "$SHIPPED" | cut -d= -f1 | sort)" == "$(printf '%s\nalert-on-due\n' "$REQ" | sort)"
 chk "shipped conf: headings in the agreed order" test "$(grep -oE '^## =+ [A-Z][^=]+' "$SHIPPED" | sed -E 's/^## =+ //; s/ +$//' | paste -sd'|')" == "Accounts and regions|Schedule|Output|Snapshot audit|Report retention|Email|Account names (display only)|Advanced (rarely changed)"
 chk "shipped conf: main values as agreed" bash -c "for kv in profile= all-regions=no daily=7 daily-max-age=26 weekly-weekday=sat weekly-retention-days=30 monthly-rule=first-sun monthly=12 monthly-retention-days=365 'replica-exempt-engines=oracle-*,aurora-*' format=html,csv output-dir=./reports tz=Asia/Kolkata non-compliant-only=no log-file=./reports/run.log manual-older-than=90 snapshot-price-per-gb=0.021 keep-reports=30 alert-email= alert-on=noncompliant attach-html=yes attach-csv=yes attach-prefix=backup_compliance weekly-window-days= daily-retention-days=; do grep -qxF \"\$kv\" '$SHIPPED' || { echo \"missing \$kv\"; exit 1; }; done"
 chk "shipped conf: only fake account numbers" bash -c "! grep -E '^[0-9]{12} ' '$SHIPPED' | grep -vqE '^(111111111111|222222222222|333333333333) '"
@@ -1087,7 +1088,7 @@ t cm_help 0 fleet --help; has cm_help out '--check-mode MODE'; has cm_help out '
 chk "shipped conf: check-mode=schedule is the default" grep -qx 'check-mode=schedule' "$SHIPPED"
 # schedule mode is untouched: byte-identical output to the v1.7.2 release (same settings, frozen clock, default fleet)
 if git -C "$HERE/.." rev-parse -q --verify 'v1.7.2^{commit}' >/dev/null 2>&1; then
-    V172="$OUT/v172"; mkdir -p "$V172"; git -C "$HERE/.." archive v1.7.2 | tar -x -C "$V172"; grep -vE '^(check-mode|attach-html|attach-csv|email-latest-due|html-row-batch|attach-prefix)=' "$BASECONF" >"$OUT/base_172.conf"
+    V172="$OUT/v172"; mkdir -p "$V172"; git -C "$HERE/.." archive v1.7.2 | tar -x -C "$V172"; grep -vE '^(check-mode|attach-html|attach-csv|email-latest-due|html-row-batch|attach-prefix|alert-on-due)=' "$BASECONF" >"$OUT/base_172.conf"
     same172() { local name="$1" fmt="$2"; shift 2; local o="$OUT/cm172_$name" extra=(); [[ "$name" == *_explicit ]] && extra=(--check-mode schedule); [[ "$fmt" == csv ]] && extra+=(--full-csv)
         cd "$CMW" || return
         PATH="$CMD:$PATH" FAKE_NOW="$CM_FN" MOCK_NOW="$CM_FN" MOCK_SCENARIO=fleet "$V172/rds_backup_compliance_report.sh" --config "$OUT/base_172.conf" "$@" -F "$fmt" >"$o.old" 2>/dev/null
