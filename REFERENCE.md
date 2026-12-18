@@ -2,7 +2,7 @@
 
 This is the long version of the [README](README.md): every rule, setting, output and note in one place. Plain-English release notes are in [CHANGELOG.md](CHANGELOG.md) and on the [What's new](https://manideepgrandhi.github.io/rds-backup-compliance/) page. The technical version notes are at the end of this file.
 
-`rds_backup_compliance_report.sh` v1.14.0 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
+`rds_backup_compliance_report.sh` v1.15.0 checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for. It makes only read-only calls and needs Bash, jq and AWS CLI v2. It is built to run in AWS CloudShell, one account at a time. You can then merge the results offline, including in Git Bash on Windows with `jq.exe`.
 
 ## Contents
 
