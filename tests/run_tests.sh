@@ -716,6 +716,23 @@ if command -v node >/dev/null && [[ -x "${CHROME:-/usr/bin/google-chrome}" ]] &&
     done
 else echo "  skip browser check (node + puppeteer-core + Chrome not found)"; fi
 
+echo "== Resource / Role filters in the HTML (Role was Global role, Resource was Type)"
+# a report with Oracle primaries + an Oracle read replica and no Aurora global database
+t role_nog 0 fleet -P dev -r eu-west-1 -F html,json,csv -o "$OUT/role_nog" --full-csv
+RNG="$(ls "$OUT"/role_nog/*.html | head -1)"
+RNJ="$(ls "$OUT"/role_nog/*.json | head -1)"
+RNC="$(ls "$OUT"/role_nog/*.csv | grep -vE '_(backups|orphaned_snapshots|manual_older_than_[0-9]+d)\.csv$' | head -1)"
+jqt role_nog '([.rows[].global_cluster] | all(. == "" or . == null)) and any(.rows[]; .engine == "oracle-ee" and .global_role == "replica") and any(.rows[]; .engine == "oracle-ee" and .global_role == "primary")' "$RNJ"
+chk "csv: column names type and global_role unchanged" bash -c "h=\$(head -1 '$RNC' | tr ',' '\n'); grep -qx '\"type\"' <<<\"\$h\" && grep -qx '\"global_role\"' <<<\"\$h\""
+chk "json: field names type and global_role unchanged" jq -e '.rows | all(has("type") and has("global_role"))' "$RNJ"
+if command -v node >/dev/null 2>&1 && [[ -x "${CHROME:-/usr/bin/google-chrome}" ]] && NODE_PATH="${NODE_PATH:-}" node -e 'require("puppeteer-core")' 2>/dev/null; then
+    for h in "$RNG" "$HTML" "${OUT}/all accounts.html"; do
+        [[ -f "$h" ]] || continue
+        res="$(node "$HERE/browser_role.js" "$h" 2>&1)"; rc=$?
+        if [[ $rc -eq 0 ]]; then ok "browser: Resource / Role filters $(basename "$h") $res"; else bad "browser: Resource / Role filters $(basename "$h") $res"; fi
+    done
+else echo "  skip Resource / Role browser check (node + puppeteer-core on NODE_PATH + Chrome not found)"; fi
+
 echo "== v1.2.1: tampered --merge file cannot inject HTML/JS (M2)"
 XP='"><img src=x data-xss=1 onerror="window.__xss=1">'
 XD="$OUT/xss in"; mkdir -p "$XD"

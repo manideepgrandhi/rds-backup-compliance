@@ -832,6 +832,17 @@ account_id    identifier            type      engine              global_cluster
 
 If a script or spreadsheet filtered on `global_role = none`, change it to `primary`. To find only members of an Aurora global database, filter on a non-empty `global_cluster`. Reports merged from older saved data (`--merge`) also show `primary` where that data says `none`. An instance that replicates from a Multi-AZ cluster now shows `replica`.
 
+## HTML filters: Resource and Role
+
+In the HTML report (Compliance tab), the filter that was called **Type** is now **Resource** (`instance` / `cluster`), and **Global role** is now **Role**. The Role filter lists the roles in the report (Primary, Secondary, Replica) and is shown even when there are no Aurora global databases, so Oracle read replicas can be filtered. It matches every engine. The CSV / JSON column names `type` and `global_role` are unchanged.
+
+```text
+Engine = oracle-ee, Role = Replica    -> only the Oracle read replicas
+Engine = oracle-ee, Role = Primary    -> only the Oracle primary instances
+Role = Secondary                     -> only the Aurora global database secondaries
+Resource = cluster                   -> only Aurora / Multi-AZ DB clusters
+```
+
 ## The settings file (v1.7.1)
 
 One file holds every setting: `rds_backup_compliance_report.conf`, in the **same folder as `rds_backup_compliance_report.sh`**. It comes in the zip with every value filled in, is loaded automatically, and is required.

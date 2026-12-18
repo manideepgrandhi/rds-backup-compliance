@@ -117,10 +117,10 @@ You can change these with `--weekly-days MIN-MAX`, `--monthly-days MIN-MAX`, `--
 
 How the role of each resource is decided:
 
-- **Role column** (`global_role`, "Global role" in the page): every cluster and instance gets a role.
+- **Role column** (`global_role`, "Role" in the page): every cluster and instance gets a role.
   - **Instances** are `replica` when RDS reports a replication source (`ReadReplicaSourceDBInstanceIdentifier`, or `ReadReplicaSourceDBClusterIdentifier` for a replica of a Multi-AZ cluster). All other instances are `primary`: standalone and source instances of every engine, including Oracle (v1.7.0; older versions showed `none`).
   - **Clusters:** the writer of an Aurora global database is `primary` and its other members are `secondary`. A cluster that replicates from another cluster is `replica`. Any other cluster is `primary`. If `describe-global-clusters` is denied, clusters show `unknown` (replicas still show `replica`).
-  - The role does not change a status. `primary`, `unknown` and (in older saved data) `none` all get the full checks. Only a `primary` that belongs to an Aurora global database counts as global: the Aurora global DB and Global role filters in the page ignore standalone primaries.
+  - The role does not change a status. `primary`, `unknown` and (in older saved data) `none` all get the full checks. Only a `primary` that belongs to an Aurora global database counts as global: the Aurora global DB filter ignores standalone primaries. The **Role** filter matches the role of every engine, so Engine = an Oracle engine + Role = Primary shows the Oracle primaries and Role = Replica shows the Oracle read replicas.
 - **Global cluster roles** come from `describe-global-clusters`. Secondaries are checked for daily backups only, and their weekly, monthly and yearly checks show N/A.
 - **Read replicas** (cross-region cluster replicas and instance read replicas) are checked for daily backups only.
 - **`replica-exempt-engines`** (v1.5.2): engines matching these globs with Role=`replica` or Role=`secondary` skip every backup check and are COMPLIANT. Use for Oracle replicas or Aurora global secondaries that keep no local backups on purpose.
@@ -151,7 +151,8 @@ The HTML report has two tabs:
 
 - **Compliance tab:**
   - Cards: **NN% compliant (x of y)** first (not-yet-due resources are left out of the denominator and shown under it), then the totals. Cards follow the filters.
-  - Filters for account, region, type, engine, role, global cluster and status, a **Search** box (identifier, engine, region, account, AWS Backup vault or plan), and **Issue:** Points not counted (retention) / Retention mismatch / Excess backups / Holds more than retention / Due (Latest weekly or Latest monthly is DUE). Use the Status filter for NOT YET DUE servers (the Building up dates in the row detail are unchanged).
+  - Filters for account, region, Resource (instance / cluster), engine, Aurora global DB (only when an Aurora global database exists), Role and status, a **Search** box (identifier, engine, region, account, AWS Backup vault or plan), and **Issue:** Points not counted (retention) / Retention mismatch / Excess backups / Holds more than retention / Due (Latest weekly or Latest monthly is DUE). Use the Status filter for NOT YET DUE servers (the Building up dates in the row detail are unchanged).
+  - **Resource** (was "Type") is the AWS shape: `instance` (a single RDS DB instance) or `cluster` (an Aurora or Multi-AZ DB cluster). **Role** (was "Global role") is `primary`, `secondary` (other member of an Aurora global database), `replica` (read replica) or `unknown`; it lists the roles in the report and is always shown, also when there are no Aurora global databases (for example to filter Oracle read replicas). The CSV / JSON column names `type` and `global_role` are unchanged.
   - The **Per region** table (with a % compliant column and an "All regions" total) sits right under the filters and follows them.
   - Yellow tags in the Gaps cell for retention mismatch, excess backups and holds more than retention; the detail row gives the full text and likely causes, and mismatched recovery points are yellow rows.
   - A Created column (date and age in days). **Latest weekly** and **Latest monthly** sit next to the Weekly and Monthly counts. Yearly shows only when `yearly` > 0.
