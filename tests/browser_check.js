@@ -183,13 +183,17 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
   await sel('f-global', '*none*'); s = await st(); ok(s.rows > 0 && s.rows < all, 'global filter None');
   // v1.5.0: global options order, Oracle never counted as global, PITR column, More count, localStorage, clickable cards
   ok(await g.evaluate(() => [...document.querySelectorAll('#f-global option')].slice(0, 3).map(o => o.textContent).join('|')) === 'All|All global databases|None', 'global options order');
-  ok(await g.evaluate(() => [...document.querySelectorAll('#f-role option')].map(o => o.textContent).join('|')) === 'All|Primary|Secondary', 'global role options');
+  ok(await g.evaluate(() => [...document.querySelectorAll('#f-role option')].map(o => o.textContent).join('|')) === ['All'].concat(['primary', 'secondary', 'replica', 'unknown'].filter(v => DD.rows.some(r => r.global_role === v)).map(v => v[0].toUpperCase() + v.slice(1))).join('|'), 'role options: roles in the report, Primary|Secondary|Replica(|Unknown) order');
+  const lab = id => g.evaluate(id => { const e = document.getElementById(id); return e ? e.closest('label').firstChild.textContent.trim() : null; }, id);
+  ok(await lab('f-role') === 'Role' && await g.evaluate(() => { const e = document.getElementById('f-role'); return !e.hidden && e.offsetParent !== null; }), 'Role filter labelled Role and visible');
+  ok(await lab('f-type') === 'Resource', 'Resource filter labelled Resource (was Type)');
+  ok(ths.includes('Resource') && ths.includes('Role') && !ths.includes('Type') && !ths.includes('Global role'), 'main table headers Resource / Role (not Type / Global role)');
   const hasO = DD.rows.some(r => r.identifier === 'erp-oracle');
   await sel('f-global', '*any*'); ok(!hasO || !(await g.evaluate(() => /erp-oracle/.test(document.getElementById('main').textContent))), 'All global databases excludes Oracle');
   // v1.5.1: no More-filters toggle; every filter on the main row in the specified order
   const cord = await g.evaluate(() => [...document.querySelectorAll('#comp .filters label')].map(l => (l.querySelector('select,input') || {}).id).filter(Boolean).join());
   const gx = await g.evaluate(() => !!document.querySelector('#comp label #f-global'));
-  ok(!(await g.$('details.more')) && cord === ['f-acct', 'f-region', 'f-type', 'f-engine'].concat(gx ? ['f-global', 'f-role'] : [], ['f-status', 'f-show'], DD.exc ? ['f-exc'] : []).join(), 'compliance filters in order (' + cord + ')');
+  ok(!(await g.$('details.more')) && cord === ['f-acct', 'f-region', 'f-type', 'f-engine'].concat(gx ? ['f-global'] : [], ['f-role'], ['f-status', 'f-show'], DD.exc ? ['f-exc'] : []).join(), 'compliance filters in order (' + cord + ')');
   // v1.5.3: Account filter / per-region / backups columns show name (number); value stays the id
   const anamed = DD.accounts.filter(a => a.name);
   ok(await g.evaluate(() => [...document.querySelectorAll('#f-acct option')].filter(o => o.value).every(o => {
@@ -231,7 +235,6 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
   if (shots) await g.screenshot({path: path.join(shots, 'compliance_secondary_filter.png'), fullPage: true});
   await g.click('#f-reset'); await sleep(50); s = await st(); ok(s.rows === all, 'reset');
   ok(/All regions/.test(s.foot), 'per-region footer');
-  // v1.4.0: compliance % card (not yet due left out), per-region table right under the filters, search, new Show options, yellow tags
   const pc = () => g.evaluate(() => { const c = document.querySelector('.card[data-k="compliance"]'); return c ? c.textContent : ''; });
   const pcx = rs => { const due = rs.filter(r => r.status !== 'NOT YET DUE'), c = rs.filter(r => r.status === 'COMPLIANT').length;
     return (due.length ? Math.round(100 * c / due.length) + '%' : '-') + 'compliant (' + c + ' of ' + due.length + ')'; };
@@ -440,6 +443,41 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
     await g.click('.tabs button[data-t="comp"]'); await g.click('#osum a.osum-n'); await sleep(50);
     ok(await g.evaluate(() => document.getElementById('bk').classList.contains('on') && document.getElementById('b-src').value === 'ORPHANED'), 'compliance summary link opens orphaned view');
   }
+  // Resource / Role filters: Role matches every engine (Oracle primaries and read replicas included)
+  {
+    await g.click('.tabs button[data-t="comp"]'); await sleep(50);   // the checks above may leave the Backups tab open
+    const ids = () => g.evaluate(() => [...document.querySelectorAll('#main tbody tr.res')].map(t => { const a = t.querySelector('a.go'); return a ? a.textContent : t.dataset.k; }).sort().join());
+    const want = f => DD.rows.filter(f).map(r => r.identifier).sort().join();
+    const engines = [...new Set(DD.rows.filter(r => /^oracle/.test(r.engine)).map(r => r.engine))];
+    for (const eng of engines) {
+      if (DD.rows.some(r => r.engine === eng && r.global_role === 'replica')) {
+        await sel('f-engine', eng); await sel('f-role', 'replica');
+        const got = await ids(); ok(got === want(r => r.engine === eng && r.global_role === 'replica') && got.length > 0, 'Engine ' + eng + ' + Role Replica = only ' + eng + ' read replicas (' + got + ')');
+      }
+      if (DD.rows.some(r => r.engine === eng && r.global_role === 'primary')) {
+        await sel('f-engine', eng); await sel('f-role', 'primary');
+        const got = await ids(); ok(got === want(r => r.engine === eng && r.global_role === 'primary') && got.length > 0, 'Engine ' + eng + ' + Role Primary = only ' + eng + ' primaries (' + got + ')');
+      }
+      await g.click('#f-reset'); await sleep(50);
+    }
+    if (DD.rows.some(r => r.global_role === 'secondary')) {
+      await sel('f-role', 'secondary');
+      const got = await ids(); ok(got === want(r => r.global_role === 'secondary'), 'Role Secondary = only Aurora global secondaries (' + got + ')');
+      await g.click('#f-reset'); await sleep(50);
+    }
+    if (DD.rows.some(r => r.global_role === 'replica')) {
+      await sel('f-role', 'replica');
+      const got = await ids(); ok(got === want(r => r.global_role === 'replica'), 'Role Replica = every read replica (' + got + ')');
+      await g.click('#f-reset'); await sleep(50);
+    }
+    for (const ty of [...new Set(DD.rows.map(r => r.type))]) {
+      await sel('f-type', ty);
+      const got = await ids(); ok(got === want(r => r.type === ty) && got.length > 0, 'Resource ' + ty + ' (' + got + ')');
+      await g.click('#f-reset'); await sleep(50);
+    }
+    s = await st(); ok(s.rows === all, 'reset after Resource / Role checks');
+  }
+  // v1.4.0: compliance % card (not yet due left out), per-region table right under the filters, search, new Show options, yellow tags
   ok(errs.length === 0, 'no JS errors: ' + errs.join(' | ')); ok(net.length === 0, 'no network: ' + net.join(' '));
   await b.close();
   console.log(JSON.stringify({checks: n, fails})); process.exit(fails.length ? 1 : 0);
