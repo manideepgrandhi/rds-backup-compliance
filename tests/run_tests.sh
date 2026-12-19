@@ -1390,6 +1390,100 @@ jqt dr_today '.totals.not_yet_due == 1' "$OUT/dr_today.out"
 dr tue '2026-12-15 12:00:00' due_rules 1
 rowt dr_tue dec11-noweekly-pg '.created == "2026-12-11 00:00 UTC" and .status == "NON-COMPLIANT" and .latest_weekly.st == "MISSED" and (.gaps | test("weekly 0/1 missing Sat 12 Dec"))'
 
+
+echo "== exceptions and DUE: an active exception covering weekly / monthly leaves that DUE slot out of the Due lists"
+# Sunday 06 Dec 2026 11:30 IST, tolerance 2: dueboth-pg latest weekly + monthly DUE, dueweekly-pg weekly DUE, duemonthly-pg monthly DUE
+DX="$OUT/due_exc"; mkdir -p "$DX"
+DX_FN="$(/bin/date -u -d '2026-12-06 06:00:00' +%s)"
+printf '111111111111 | dueboth-pg | all | 2027-03-31 | all covered\n' >"$DX/all.conf"
+printf '111111111111 | dueboth-pg | weekly | 2027-03-31 | weekly only\n' >"$DX/weekly.conf"
+printf '111111111111 | dueboth-pg | monthly | 2027-03-31 | monthly only\n' >"$DX/monthly.conf"
+printf '111111111111 | dueboth-pg | daily | 2027-03-31 | daily only\n111111111111 | dueweekly-pg | daily | 2027-03-31 | daily only\n' >"$DX/daily.conf"
+printf '111111111111 | dueboth-pg | all | 2026-12-01 | expired\n' >"$DX/expired.conf"
+printf '111111111111 | dueboth-pg | weekly,monthly | 2027-03-31 | weekly and monthly\n' >"$DX/wm.conf"
+# dx NAME CONF [extra args]: e-mail captured with sendmail; writes $DX/NAME.plain / .html (the e-mail parts) and the reports in $DX/NAME/
+dx() { local name="$1" conf="$2"; shift 2; rm -rf "$DX/$name"; mkdir -p "$DX/$name"
+       PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$DX/$name.cap" FAKE_NOW="$DX_FN" MOCK_NOW="$DX_FN" MOCK_SCENARIO=fleet MOCK_EXTRA=due_exc \
+         t "dx_$name" 0 fleet -P prod -r us-east-1 -F json,html -o "$DX/$name" --tolerance-days 2 "${A2[@]}" --alert-on always ${conf:+--exceptions "$conf"} "$@" >/dev/null
+       td_part_dx "$name" plain; td_part_dx "$name" html; }
+td_part_dx() { python3 -c '
+import email, sys
+from email import policy
+m = email.message_from_file(open(sys.argv[1]), policy=policy.default)
+open(sys.argv[2], "w").write(m["Subject"] + "\n")
+open(sys.argv[3], "w").write([p.get_content() for p in m.walk() if p.get_content_type() == "text/" + sys.argv[4]][0])' "$DX/$1.cap.body" "$DX/$1.subject" "$DX/$1.$2" "$2" 2>/dev/null; }
+# dx_tbl NAME: "server|kind" lines of the DUE SERVERS table in the HTML e-mail
+dx_tbl() { python3 - "$DX/$1.html" <<'PY'
+import re, sys, html
+h = open(sys.argv[1], encoding="utf-8").read()
+i = h.find("DUE SERVERS (")
+if i < 0: sys.exit(0)
+j = h.find("NON-COMPLIANT servers", i)
+seg = h[i:j if j > 0 else len(h)]
+for tr in re.findall(r"<tr>(.*?)</tr>", seg, re.S)[1:]:
+    tds = [html.unescape(re.sub(r"<[^>]+>", "", x)).strip() for x in re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)]
+    if len(tds) >= 5: print(tds[1] + "|" + tds[4].split(" ")[0])
+PY
+}
+dx_json() { ls "$DX/$1/"*.json | grep -v manual | head -1; }
+dx_html() { ls "$DX/$1/"*.html | head -1; }
+dx base ""
+chk "due exc: base DUE SERVERS table has dueboth Weekly + Monthly, dueweekly Weekly, duemonthly Monthly" test "$(dx_tbl base | sort | tr '\n' ' ')" == "dueboth-pg|Monthly dueboth-pg|Weekly duemonthly-pg|Monthly dueweekly-pg|Weekly "
+chk "due exc: base text Due line 'Due: 3 (weekly 2, monthly 2)'" grep -qx 'Due: 3 (weekly 2, monthly 2)' "$DX/base.plain"
+dx all "$DX/all.conf"
+jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception == "yes" and .exception_types == ["daily","weekly","monthly","yearly"] and .latest_weekly.st == "DUE" and .latest_monthly.st == "DUE"' "$(dx_json all)" >/dev/null \
+  && ok "due exc all: dueboth-pg exception yes, raw Latest weekly / monthly still DUE in JSON" || bad "due exc all: dueboth-pg exception yes, raw Latest weekly / monthly still DUE in JSON"
+chk "due exc all: dueboth-pg left out of the DUE SERVERS table" test "$(dx_tbl all | sort | tr '\n' ' ')" == "duemonthly-pg|Monthly dueweekly-pg|Weekly "
+chk "due exc all: text Due line 'Due: 2 (weekly 1, monthly 1)'" grep -qx 'Due: 2 (weekly 1, monthly 1)' "$DX/all.plain"
+dx weekly "$DX/weekly.conf"
+jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception == "partial"' "$(dx_json weekly)" >/dev/null \
+  && ok "due exc weekly: dueboth-pg exception partial (typed, other failures not covered)" || bad "due exc weekly: dueboth-pg exception partial"
+chk "due exc weekly: dueboth-pg Weekly row left out, Monthly row kept" test "$(dx_tbl weekly | sort | tr '\n' ' ')" == "dueboth-pg|Monthly duemonthly-pg|Monthly dueweekly-pg|Weekly "
+chk "due exc weekly: text Due line 'Due: 3 (weekly 1, monthly 2)'" grep -qx 'Due: 3 (weekly 1, monthly 2)' "$DX/weekly.plain"
+dx monthly "$DX/monthly.conf"
+chk "due exc monthly: dueboth-pg Monthly row left out, Weekly row kept" test "$(dx_tbl monthly | sort | tr '\n' ' ')" == "dueboth-pg|Weekly duemonthly-pg|Monthly dueweekly-pg|Weekly "
+chk "due exc monthly: text Due line 'Due: 3 (weekly 2, monthly 1)'" grep -qx 'Due: 3 (weekly 2, monthly 1)' "$DX/monthly.plain"
+dx wm "$DX/wm.conf"
+chk "due exc weekly,monthly: dueboth-pg left out of the DUE SERVERS table" test "$(dx_tbl wm | sort | tr '\n' ' ')" == "duemonthly-pg|Monthly dueweekly-pg|Weekly "
+dx daily "$DX/daily.conf"
+chk "due exc daily: daily-only exceptions keep every DUE row" test "$(dx_tbl daily | sort | tr '\n' ' ')" == "$(dx_tbl base | sort | tr '\n' ' ')"
+chk "due exc daily: text Due line unchanged" grep -qx 'Due: 3 (weekly 2, monthly 2)' "$DX/daily.plain"
+dx expired "$DX/expired.conf"
+jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception == "expired"' "$(dx_json expired)" >/dev/null \
+  && ok "due exc expired: dueboth-pg exception expired" || bad "due exc expired: dueboth-pg exception expired"
+chk "due exc expired: expired exception keeps every DUE row" test "$(dx_tbl expired | sort | tr '\n' ' ')" == "$(dx_tbl base | sort | tr '\n' ' ')"
+chk "due exc expired: text Due line unchanged" grep -qx 'Due: 3 (weekly 2, monthly 2)' "$DX/expired.plain"
+# HTML Issue filter Due (page data carries exception_types; the raw Latest weekly / monthly cells stay DUE)
+for n in base all weekly monthly daily expired; do
+  python3 "$HERE/page_data.py" "$(dx_html $n)" >"$DX/$n.page.json"
+done
+chk "due exc html: page data has exception_types for dueboth-pg (weekly only)" jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception_types == ["weekly"]' "$DX/weekly.page.json" >/dev/null
+if command -v node >/dev/null 2>&1 && [[ -x "${CHROME:-/usr/bin/google-chrome}" ]] && NODE_PATH="${NODE_PATH:-}" node -e 'require("puppeteer-core")' 2>/dev/null; then
+  for n in base all weekly monthly daily expired; do
+    res="$(node "$HERE/browser_due_exc.js" "$(dx_html $n)" "$n" 2>&1)"; rc=$?
+    if [[ $rc -eq 0 ]]; then ok "browser: due exc $n Issue filter Due $res"; else bad "browser: due exc $n Issue filter Due $res"; fi
+  done
+else echo "  skip due-exc browser checks (node + puppeteer-core on NODE_PATH + Chrome not found)"; fi
+
+# alert-on-due trigger: a due-only e-mail (alert-on=noncompliant) is not sent when the only DUE server has an active exception covering that slot
+# dxo NAME CONF: Sunday 06 Dec 2026, due_rules servers, only dec11-noweekly-pg (COMPLIANT, latest weekly DUE), e-mail captured
+dxo() { local name="$1" conf="$2"; rm -f "$DX/$name.cap".*
+       PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$DX/$name.cap" FAKE_NOW="$DX_FN" MOCK_NOW="$DX_FN" MOCK_SCENARIO=fleet MOCK_EXTRA=due_rules \
+         t "dxo_$name" 0 fleet -P prod -r us-east-1 -i dec11-noweekly-pg -F json -o "$DX/$name" --tolerance-days 2 "${A2[@]}" --alert-on noncompliant ${conf:+--exceptions "$conf"} >/dev/null; }
+printf '111111111111 | dec11-noweekly-pg | all | 2027-03-31 | all covered\n' >"$DX/o_all.conf"
+printf '111111111111 | dec11-noweekly-pg | weekly | 2027-03-31 | weekly only\n' >"$DX/o_weekly.conf"
+printf '111111111111 | dec11-noweekly-pg | monthly | 2027-03-31 | monthly only\n' >"$DX/o_monthly.conf"
+printf '111111111111 | dec11-noweekly-pg | daily | 2027-03-31 | daily only\n' >"$DX/o_daily.conf"
+printf '111111111111 | dec11-noweekly-pg | all | 2026-12-01 | expired\n' >"$DX/o_expired.conf"
+dxo none ""
+chk "due exc alert-on-due: no exception -> due-only e-mail sent with subject DUE ... 1 due" bash -c "grep -q 'E-mail: sending because servers are due' '$OUT/dxo_none.err' && grep -q '^Subject: \[rds_backup_compliance\] DUE: 0 non-compliant of 1, 100% compliant, 1 due' '$DX/none.cap.body'"
+for c in all weekly; do dxo "$c" "$DX/o_$c.conf"
+  chk "due exc alert-on-due: active $c exception covering weekly -> no due-only e-mail" bash -c "grep -q 'E-mail: not sent (alert-on=noncompliant and everything is compliant)' '$OUT/dxo_$c.err' && [[ ! -e '$DX/$c.cap.body' ]]"
+done
+for c in monthly daily expired; do dxo "$c" "$DX/o_$c.conf"
+  chk "due exc alert-on-due: $c exception does not cover weekly DUE -> due-only e-mail still sent" bash -c "grep -q 'E-mail: sending because servers are due' '$OUT/dxo_$c.err' && grep -q '^Subject: \[rds_backup_compliance\] DUE: 0 non-compliant of 1, 100% compliant, 1 due' '$DX/$c.cap.body'"
+done
+
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"
 echo; echo "passed $PASS, failed $FAIL"; (( FAIL == 0 ))

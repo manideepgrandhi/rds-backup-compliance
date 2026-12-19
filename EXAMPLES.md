@@ -294,7 +294,7 @@ rds_backup_compliance_report.sh v1.7.2 · jumpbox-01 · 2026-11-18 08:12:44 IST
 ```
 The test e-mail body: `Test e-mail from rds_backup_compliance_report.sh v1.7.2 on jumpbox-01 at 2026-11-18 08:12:44 IST. No AWS calls were made.`
 
-**DUE SERVERS table and `alert-on-due`.** The HTML body of the alert e-mail has an amber **DUE SERVERS** table above the NON-COMPLIANT servers table, listing each server whose latest weekly or latest monthly backup is DUE, with the deadline (when the window closes, IST). It is left out when no server is due. With `alert-on=noncompliant`, `alert-on-due=yes` (shipped; also the value when the line is missing) sends the e-mail when servers are due even if nothing is NON-COMPLIANT and no AWS call failed; `alert-on-due=no` does not.
+**DUE SERVERS table and `alert-on-due`.** The HTML body of the alert e-mail has an amber **DUE SERVERS** table above the NON-COMPLIANT servers table, listing each server whose latest weekly or latest monthly backup is DUE, with the deadline (when the window closes, IST). It is left out when no server is due. With `alert-on=noncompliant`, `alert-on-due=yes` (shipped; also the value when the line is missing) sends the e-mail when servers are due even if nothing is NON-COMPLIANT and no AWS call failed; `alert-on-due=no` does not. A latest weekly (or monthly) slot that is DUE is left out of the Due lists (Due tile and breakdown, DUE SERVERS table, the due-only e-mail and its subject) when the server has an active exception (`yes`, or `partial` for a typed exception) covering `weekly` (or `monthly`) or `all`. Expired exceptions and exceptions for other backup types do not change the Due lists.
 
 Sample from the test mock, Monday 14 Dec 2026, 6:00 AM IST, `--tolerance-days 2`, prod account with the `due_rules` servers (12 servers, 4 NON-COMPLIANT, 2 due). HTML body, the DUE SERVERS table and the heading under it:
 
@@ -610,7 +610,7 @@ account_id,region,identifier,weekly_status,latest_weekly,monthly_status,latest_m
 ```
 Filter `latest_weekly` or `latest_monthly` for `DUE` or `MISSED`: `orders-aurora-pg15` and `hr-aurora-pg` need this Saturday's weekly backup, and both missed the first Sunday monthly backup. `fresh-pg` (created 09 Dec, after the 06 Dec monthly day) shows `NOT YET DUE (first due Sun 03 Jan 2027)` for Latest monthly, so it is not in the Due list.
 
-In the HTML report, the **Issue** dropdown option **Due** does the same: it shows `orders-aurora-pg15` and `hr-aurora-pg` (2 of 13 shown). The Latest weekly and Latest monthly columns show which slot is DUE for each one.
+In the HTML report, the **Issue** dropdown option **Due** does the same: it shows `orders-aurora-pg15` and `hr-aurora-pg` (2 of 13 shown). The Latest weekly and Latest monthly columns show which slot is DUE for each one. The **Due** option leaves out a DUE weekly (or monthly) slot when the server has an active exception covering `weekly` (or `monthly`) or `all`; the Latest weekly / Latest monthly cells still show `DUE`.
 
 To rerun a missing backup, start an on-demand AWS Backup job whose retention falls in the weekly or monthly class from the conf (`weekly-days=25-40`, `monthly-days=300-400`):
 ```bash

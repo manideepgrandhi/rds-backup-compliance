@@ -55,11 +55,19 @@ def footer:
   "\($tool)"
   + (if $host != "" then " · \($host)" else "" end)
   + (if $when != "" then " · \($when)" else "" end);
+# Due lists and exceptions: a latest weekly / monthly slot that is DUE is left out of the Due lists (tile, breakdown,
+# DUE SERVERS table, due-only banner) when the server has an active exception (yes, or partial = a typed exception that
+# does not cover every failing backup) covering that backup type. Expired exceptions and exceptions for other backup
+# types (e.g. daily only) change nothing. The Latest weekly / monthly cells themselves stay as evaluated.
+def exc_active: (.exception // "no") | IN("yes", "partial");
+def due_excused($t): exc_active and (((.exception_types // ["daily","weekly","monthly","yearly"]) | index($t)) != null);
+def due_w_open: ((.latest_weekly.st // "") == "DUE") and (due_excused("weekly") | not);
+def due_m_open: ((.latest_monthly.st // "") == "DUE") and (due_excused("monthly") | not);
 # Due tile: servers whose latest weekly or latest monthly slot is still open with no backup yet (DUE).
 # A server due for both is counted once; the breakdown counts weekly and monthly separately.
-def due_w: [.rows[]? | select((.latest_weekly.st // "") == "DUE")] | length;
-def due_m: [.rows[]? | select((.latest_monthly.st // "") == "DUE")] | length;
-def due_n: [.rows[]? | select((.latest_weekly.st // "") == "DUE" or (.latest_monthly.st // "") == "DUE")] | length;
+def due_w: [.rows[]? | select(due_w_open)] | length;
+def due_m: [.rows[]? | select(due_m_open)] | length;
+def due_n: [.rows[]? | select(due_w_open or due_m_open)] | length;
 def due_break: "weekly \(due_w), monthly \(due_m)";
 def due_only:
   status_word == "COMPLIANT" and due_n > 0;
@@ -192,8 +200,8 @@ def due_rows:
   . as $doc
   | [ .rows[]?
       | . as $r
-      | (if (($r.latest_weekly.st // "") == "DUE") then {kind: "Weekly", d: $r.latest_weekly.exp_d} else empty end),
-        (if (($r.latest_monthly.st // "") == "DUE") then {kind: "Monthly", d: $r.latest_monthly.exp_d} else empty end)
+      | (if ($r | due_w_open) then {kind: "Weekly", d: $r.latest_weekly.exp_d} else empty end),
+        (if ($r | due_m_open) then {kind: "Monthly", d: $r.latest_monthly.exp_d} else empty end)
       | . as $s
       | {account: ($r | lab), server: ($r.identifier // ""), region: ($r.region // ""), engine: ($r.engine // ""),
          due: "\($s.kind) (\(($s.d * SECONDS_PER_DAY | gmtime) as $g | "\(DOW_S[$g[6]]) \($g[2] | p2) \(MON_S[$g[1]])"))",

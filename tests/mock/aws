@@ -117,6 +117,12 @@ if os.environ.get("MOCK_EXTRA") == "exc_types":   # exception backup-type scenar
         ("us-east-1", "payments-aurora-pg", "cluster", "aurora-postgresql", "15.8", 900, 7, 7, 5, "all", [], 0, None, None, []),  # monthly failing only
         ("us-east-1", "inventory-mysql", "instance", "mysql", "8.0.39", 900, 7, 7, 5, [0, 2, 3], [], 0, None, None, []),     # weekly + monthly failing
     ]
+if os.environ.get("MOCK_EXTRA") == "due_exc":   # exceptions and DUE: old servers with no weekly and / or no monthly points (DUE while the window is open)
+    FLEET["111111111111"] += [
+        ("us-east-1", "dueboth-pg", "instance", "postgres", "16.4", 900, 7, 30, 3, [], [], 0, None, None, []),        # latest weekly + monthly DUE
+        ("us-east-1", "dueweekly-pg", "instance", "postgres", "16.4", 900, 7, 30, 3, [], "all", 0, None, None, []),   # latest weekly DUE only
+        ("us-east-1", "duemonthly-pg", "instance", "postgres", "16.4", 900, 7, 30, 3, "all", [], 0, None, None, []),  # latest monthly DUE only
+    ]
 rows = [] if SCEN == "empty" else [r for r in FLEET[acct] if r[0] == region]
 
 # snapshots whose source is not a current cluster / instance of this account + region (region-wide describe-db-*-snapshots)
