@@ -64,7 +64,7 @@ const SEARCH_SETTLE = 400;   // the Compliance search runs once typing pauses (S
     const base = data.rows.filter(r => r.latest_weekly && r.latest_monthly);
     ok(base.length >= 4, 'due fixture: at least 4 rows with latest weekly / monthly (' + base.length + ')');
     if (base.length >= 4) {
-      data.rows = base.slice(0, 4).map((r, i) => Object.assign({}, r, {identifier: 'due-fx-' + i}));
+      data.rows = base.slice(0, 4).map((r, i) => Object.assign({}, r, {identifier: 'due-fx-' + i, exception: 'no', exception_types: null}));   // fixture rows without exceptions
       data.rows[0].latest_weekly = Object.assign({}, data.rows[0].latest_weekly, {st: 'DUE'});
       data.rows[0].latest_monthly = Object.assign({}, data.rows[0].latest_monthly, {st: 'OK'});
       data.rows[1].latest_weekly = Object.assign({}, data.rows[1].latest_weekly, {st: 'MISSED'});

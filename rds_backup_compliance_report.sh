@@ -747,7 +747,12 @@ send_alerts() {
     else
         sum="$(render json "$WORK/data.json" | jqv -c --argjson aws_fails "$AWS_FAILS" '
             ([.regions[]? | select(.status == "error")] | length) as $re | ([.rows[] | select(.status == "UNKNOWN")] | length) as $un
-            | ([.rows[]? | select((.latest_weekly.st // "") == "DUE" or (.latest_monthly.st // "") == "DUE")] | length) as $due
+            # due: same rule as the email Due lists: a DUE weekly / monthly slot covered by an active exception (yes / partial) is not counted
+            | ([.rows[]?
+               | (((.exception // "no") | IN("yes", "partial")) and (((.exception_types // ["daily","weekly","monthly","yearly"]) | index("weekly")) != null)) as $xw
+               | (((.exception // "no") | IN("yes", "partial")) and (((.exception_types // ["daily","weekly","monthly","yearly"]) | index("monthly")) != null)) as $xm
+               | select((((.latest_weekly.st // "") == "DUE") and ($xw | not)) or (((.latest_monthly.st // "") == "DUE") and ($xm | not)))]
+              | length) as $due
             | {t: .totals, nc: .totals.non_compliant, err: ($re + $un), re: $re, un: $un, due: $due}')" || { log_warn "E-mail: building the summary failed"; return 0; }
         if [[ "$ALERT_ON" == noncompliant && "$(jqv -r '.nc + .err' <<<"$sum")" == 0 ]]; then
             if (( ALERT_ON_DUE )) && [[ "$(jqv -r '.due' <<<"$sum")" != 0 ]]; then

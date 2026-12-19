@@ -32,6 +32,7 @@ def walk_json(x):
         x.pop("latest_monthly", None)
         x.pop("gsum", None)
         x.pop("exception_covers", None)   # added with exception backup types
+        x.pop("exception_types", None)    # added with the Due / exception fix
         if "gaps" in x:
             x["gaps"] = strip_notes(x.get("gaps") or "")
         return {k: walk_json(v) for k, v in x.items()}
