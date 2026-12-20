@@ -24,6 +24,7 @@ Notes for coding agents (and people) changing this repository. Owner: Manideep G
 | `lib/alert_email.jq` | Alert e-mail body: What to do box, DUE SERVERS table, NON-COMPLIANT table, exceptions box. |
 | `README.md` | Overview, quick start, statuses, most-used settings; "What's new" table at the bottom. |
 | `EXAMPLES.md` | Usage examples with sample output, all settings, policy, permissions, exceptions. |
+| `FAQ.md` | Common questions and answers (linked from README). |
 | `AGENTS.md` | This file. |
 | `docs/` | Simulator, code walkthrough and the README screenshot. |
 | `samples/` | Sample output (fake account `111111111111`). |

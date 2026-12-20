@@ -85,6 +85,7 @@ One cron job on Monday at 6:00 AM IST, with `--tolerance-days 2` and the HTML an
 ## More docs
 
 - [EXAMPLES.md](EXAMPLES.md): usage examples with sample output.
+- [FAQ.md](FAQ.md): answers to common questions about statuses, schedules, exceptions and filters.
 - [compliance_exceptions.conf](compliance_exceptions.conf): approved exceptions (see [Exceptions](EXAMPLES.md#exceptions-v160)). The shipped file has one commented example, so no exception is active. The 3rd field can name the backup types an exception covers (`monthly`, `weekly,monthly`, or `all`); only failures of those backups are excused, and any other failure keeps the server NON-COMPLIANT.
 - In [docs/](https://github.com/manideepgrandhi/rds-backup-compliance/tree/main/docs/):
   - [rds_compliance_simulator.html](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html): enter a creation date and backups and see how a server is marked, in `schedule` or `counts` check mode. It also has a **Settings reference** tab and a **Run examples** tab.
