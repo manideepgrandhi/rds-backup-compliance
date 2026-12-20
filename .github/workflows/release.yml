@@ -26,14 +26,18 @@ jobs:
           set -euo pipefail
           D=dist/rds-backup-compliance; mkdir -p "$D"
           # runtime only: no docs/, samples/, tests/, .github/
-          for f in rds_backup_compliance_report.sh lib README.md \
-                   rds_backup_compliance_report.conf compliance_exceptions.conf EXAMPLES.md LICENSE; do
+          for f in rds_backup_compliance_report.sh lib README.md FAQ.md \
+                   rds_backup_compliance_report.conf compliance_exceptions.conf; do
             [ -e "$f" ] && cp -a "$f" "$D/"
           done
           chmod +x "$D"/*.sh
           cd dist && zip -rqX rds-backup-compliance.zip rds-backup-compliance
           unzip -Z rds-backup-compliance.zip
           ! unzip -Z1 rds-backup-compliance.zip | grep -E '/(docs|samples|tests|\.github)/'
+          unzip -Z1 rds-backup-compliance.zip | grep -qx 'rds-backup-compliance/FAQ.md'
+          if unzip -Z1 rds-backup-compliance.zip | grep -qx 'rds-backup-compliance/EXAMPLES.md'; then
+            echo "EXAMPLES.md must not be in the release zip"; exit 1
+          fi
           # checksum published next to the zip; README install verifies it with sha256sum -c
           sha256sum rds-backup-compliance.zip > rds-backup-compliance.zip.sha256
           sha256sum -c rds-backup-compliance.zip.sha256
