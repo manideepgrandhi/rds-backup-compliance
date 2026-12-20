@@ -31,7 +31,7 @@ Notes for coding agents (and people) changing this repository. Owner: Manideep G
 | `tests/` | `run_tests.sh` (full Linux suite), mock AWS CLI (`tests/mock/aws`), browser and other checks. |
 | `.github/workflows/release.yml` | On a `v*` tag: builds `rds-backup-compliance.zip` + `.sha256` and publishes the release. |
 
-The release zip holds only runtime files: the script, `lib/`, `README.md`, `EXAMPLES.md` and the two `.conf` files.
+The release zip holds only runtime files: the script, `lib/`, `README.md`, `FAQ.md` and the two `.conf` files.
 
 ## Data flow
 
