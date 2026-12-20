@@ -1,6 +1,6 @@
 # rds-backup-compliance
 
-`rds_backup_compliance_report.sh` (v1.15.1) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
+`rds_backup_compliance_report.sh` (v1.15.2) checks whether your Aurora clusters and standalone RDS instances keep the backups your policy asks for, and writes a report (HTML, CSV, text or JSON). It only makes **read-only** AWS calls. It is built for AWS CloudShell, one account at a time, and the saved results can be merged offline.
 
 **What it checks**
 - **Daily:** RDS automated backups (7 days kept, one on each of the last 7 days, newest one not older than 26 hours).
@@ -105,3 +105,4 @@ The two HTML pages are not hosted. GitHub shows their source, so download them a
 | v1.14.0 | 16 Dec 2026 | Exceptions can cover only some backup types (daily / weekly / monthly / yearly, or all); a failure the exception does not cover stays NON-COMPLIANT; UNKNOWN is never excused by a typed exception; old `backup` lines unchanged |
 | v1.15.0 | 18 Dec 2026 | HTML report: **Role** filter (was Global role) lists Primary, Secondary and Replica, always shows, and matches every engine, so Engine = Oracle + Role = Replica shows Oracle read replicas and Role = Primary shows primaries; **Resource** filter (was Type) shows instance / cluster; CSV and JSON column names (`type`, `global_role`) unchanged |
 | v1.15.1 | 19 Dec 2026 | Fix: a server with an active exception no longer shows as DUE for a backup type the exception covers. A weekly DUE slot is left out of the Due lists when the exception covers `weekly` or `all`, and a monthly DUE slot when it covers `monthly` or `all` (e-mail Due tile, DUE SERVERS table, `alert-on-due` e-mail and the HTML Issue filter Due). Expired exceptions and exceptions for other backup types still count as DUE; the Latest weekly / Latest monthly cells still show `DUE` |
+| v1.15.2 | 20 Dec 2026 | Release zip trimmed to runtime files plus README.md and FAQ.md (EXAMPLES.md no longer shipped); new FAQ.md (18 FAQs, linked from README) and short AGENTS.md; repo docs cleaned up (removed CHANGELOG.md, REFERENCE.md and the old What's new Pages site; simpler README and EXAMPLES) |

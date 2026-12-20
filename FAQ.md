@@ -1,6 +1,6 @@
 # FAQ — rds-backup-compliance
 
-Common questions about `rds_backup_compliance_report.sh` (v1.15.1).
+Common questions about `rds_backup_compliance_report.sh` (v1.15.2).
 
 ### 1. Why did a server with 7 daily backups still show `NON-COMPLIANT`?
 Two common reasons:
