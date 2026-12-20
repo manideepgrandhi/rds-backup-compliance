@@ -1,50 +1,6 @@
 # Examples
 
-```bash
-# Everything from rds_backup_compliance_report.conf (shipped: current login, every region, HTML + CSV into ./reports)
-./rds_backup_compliance_report.sh
-
-# Current login and region only, text summary on the screen (CLI overrides the file for this run)
-./rds_backup_compliance_report.sh -r us-east-1 -F text -o ''
-
-# Every region, HTML and CSV (compliance and backups), and save the data for merging
-./rds_backup_compliance_report.sh -A -F html,csv --save-data -o ./out
-
-# Only Aurora PostgreSQL, two regions, non-compliant rows only
-./rds_backup_compliance_report.sh -r us-east-1,us-west-2 -e aurora-postgresql --non-compliant-only
-
-# Stricter daily freshness and a different weekly window
-./rds_backup_compliance_report.sh -A --daily-max-age 24 --weekly-days 20-45 -F html -o ./out
-
-# Use it as a CI gate
-./rds_backup_compliance_report.sh -A --fail-on-noncompliant -F json -o ./out || echo "exit $?"
-
-# Another complete settings file instead of the one next to the script (see "The settings file" below)
-./rds_backup_compliance_report.sh --config /home/cloudshell-user/configs/prod.conf
-
-# Validate the settings and exceptions files without calling AWS
-./rds_backup_compliance_report.sh --check-config
-
-# See which calls would run, without calling anything
-./rds_backup_compliance_report.sh -A --dry-run
-
-# Audit manual snapshots older than 90 days (CSV, oldest first)
-./rds_backup_compliance_report.sh -A --manual-older-than 90 -o ./out
-./rds_backup_compliance_report.sh --merge ./saved -F html -o ./out --manual-older-than 180
-# In the HTML: Backups tab -> "Old manual snapshots (> 90 days)", or pick Backup type and Age yourself
-
-# Orphaned manual snapshots (source cluster/instance deleted), with a custom $/GB-month
-./rds_backup_compliance_report.sh -A -F html,csv -o ./out --snapshot-price-per-gb 0.019
-# -> *_orphaned_snapshots.csv; in the HTML: Backups tab -> "Orphaned snapshots"
-
-# Offline merge (Git Bash on Windows works too)
-./rds_backup_compliance_report.sh --merge rds_backup_111111111111_20261030.json rds_backup_222222222222_20261030.json -o all.html
-./rds_backup_compliance_report.sh --merge "./saved data/" -F csv -o ./merged
-```
-
-Sample outputs from the mock fleet are in `samples/`, and screenshots are in `docs/`.
-
-## Usage examples (v1.15.1)
+## Usage examples
 
 Ready-to-copy commands for everyday jobs, each with a short sample of real output. Every sample was produced by running v1.15.1 against the test mock in `tests/mock/aws`, so the numbers come from the mock fleet. Accounts are fake: `111111111111` (profile `prod`), `222222222222` (`nonprod`) and `333333333333` (`dev`). The script folder is `/home/dba/rds-backup-compliance` on a jump box named `jumpbox-01`. Timestamps are IST; report file names use UTC. Long outputs are cut where you see `...`.
 
@@ -692,116 +648,6 @@ Every column (about 54: the found / expected / target numbers per schedule, rete
 ```
 
 With an exceptions file, the five exception columns (`exception`, `exception_reason`, `exception_expires`, `exception_flag`, `actual_status`) come last in both files. The HTML report's Download CSV picker always lists every column, whichever file the script wrote.
-
-## v1.3.0
-
-```bash
-# Saturday weekly / first-Sunday monthly schedule (the defaults), stricter: no ±1 day tolerance
-./rds_backup_compliance_report.sh -A --tolerance-days 0 -F html,csv -o ./out
-
-# Weekly runs on Sunday, check the last 5 of them; monthly on the first Saturday
-./rds_backup_compliance_report.sh -A --weekly-weekday sun --weekly 5 --monthly-rule first-sat
-
-# You also keep yearly backups: turn the yearly check back on
-./rds_backup_compliance_report.sh -A --yearly 1
-
-# Scan up to 8 regions at once, or one at a time
-./rds_backup_compliance_report.sh -A --parallel 8
-./rds_backup_compliance_report.sh -A --parallel 1
-```
-
-The run ends with the output files:
-
-```
-[INFO] 111111111111: 17 regions scanned, 15 empty: ap-northeast-1, ap-northeast-2, ...
-Output (4 files):
-  /home/cloudshell-user/out/rds_backup_compliance_111111111111_20261031_144500.html
-  /home/cloudshell-user/out/rds_backup_compliance_111111111111_20261031_144500.csv
-  /home/cloudshell-user/out/rds_backup_compliance_111111111111_20261031_144500_backups.csv
-  /home/cloudshell-user/out/rds_backup_compliance_111111111111_20261031_144500_orphaned_snapshots.csv
-```
-
-## v1.3.1
-
-```bash
-# Show every region line, empty regions included
-./rds_backup_compliance_report.sh -A -v
-
-# Why is weekly 0/4? List each AWS Backup recovery point and why it did or did not count
-./rds_backup_compliance_report.sh -r us-east-1 -i orders-aurora-pg15 -F json \
-  | jq -r '.rows[0].recovery_points[] | [.date, .ret, .class, .status, .counted, .reason] | @tsv'
-```
-
-```
-2026-10-24 Sat  35   weekly    COMPLETED  true   weekly: counts for Sat 24 Oct, retention 35d in weekly window 25-40d
-2026-10-21 Wed  2555 mismatch  COMPLETED  false  retention 2555d outside weekly window 25-40d and monthly window 300-400d
-(v1.4.0 words these differently, see below)
-```
-
-The same table is in the HTML report: click a row to open it. CSV columns per check (`weekly_found`, `weekly_expected`, `weekly_missing`, ...) are plain numbers or `YYYY-MM-DD Day` text that Excel keeps as text.
-
-## v1.4.0
-
-```bash
-# Strict retention is on by default (weekly 30d, monthly 365d, daily 7, ±1d). Your weekly plan keeps 35 days on purpose:
-./rds_backup_compliance_report.sh -A --weekly-retention-days 35
-# or in rds_backup_compliance_report.conf (v1.7.1: change the existing lines; each key appears once)
-#   weekly-retention-days=35
-#   monthly-retention-days=365
-#   retention-tolerance-days=1
-
-# Which resources have the wrong retention, too many backups, or old automated backups?
-./rds_backup_compliance_report.sh -A -F json \
-  | jq -r '.rows[] | select(.retention_mismatch != "" or .excess != "" or .over_retention != "")
-           | [.identifier, .retention_mismatch, .excess, .over_retention] | @tsv'
-
-# Compliance percentage (not-yet-due resources are not counted)
-./rds_backup_compliance_report.sh -A -F json | jq '.totals.compliance'
-```
-
-```
-reports-pg      weekly point has 35d, expected 30d (x9)  weekly 9 (expected 4-5)
-legacy-mysql    weekly point has 35d, expected 30d (x5)                           holds 7 automated backups for 7d retention; 2 older than 7d, oldest rds:legacy-mysql-2026-10-23-01-00 (9d)
-{"compliant": 2, "of": 6, "not_yet_due": 2, "pct": 33}
-```
-
-Recovery-point reasons now read `weekly: counts for Sat 24 Oct, but weekly point has 35d, expected 30d` (or `..., retention 30d as expected`).
-In the HTML: Compliance tab -> Show "Retention mismatch" / "Excess backups" / "Holds more than retention", or type in Search; Backups tab -> Account and Search work for one resource too, and Reset clears everything.
-
-
-## v1.4.1
-
-Cross-tab links: click a resource on the Backups tab to open its Compliance row (expanded and highlighted), or click `backups` on a Compliance row to see its backups. Browser Back returns to where you were. Bookmarkable: `report.html#view=comp&id=111111111111%7Cus-east-1%7Corders-aurora-pg15`.
-
-## v1.5.4
-
-`oracle-*` (or any non-Aurora glob) no longer blanks daily counts on Aurora global secondaries. Global DB members list together in every format (primary then secondary).
-
-```bash
-# Oracle replicas only: Aurora secondaries still show daily have/need
-./rds_backup_compliance_report.sh -A --replica-exempt-engines oracle-* -F html,csv -o ./out
-```
-
-## v1.5.3
-
-HTML Account filters and the Per-region / Backups Account columns show `name (number)` when an account name is set (same as the main table and TXT header). Search also matches the account name. No new conf keys.
-
-## v1.5.2
-
-```bash
-# Oracle replicas and Aurora global secondaries: always COMPLIANT (no backup counts)
-./rds_backup_compliance_report.sh -A --replica-exempt-engines oracle-*,aurora-* -F html,csv -o ./out
-
-# Same via rds_backup_compliance_report.conf (shipped value since v1.7.1), with friendly account names
-#   replica-exempt-engines=oracle-*,aurora-*
-#   111111111111 = prod-core
-#   222222222222 = nonprod-shared
-./rds_backup_compliance_report.sh -A -F html,csv -o ./out
-```
-
-Account names show as `name (number)` when set (config wins over the IAM alias). The compliance CSV ends with an `account_name` column.
-
-
 ## Role column: `primary` instead of `none` (v1.7.0)
 
 The `global_role` column (CSV, JSON, text and HTML) now says `primary` for every instance or cluster that is not a replica or a global-database secondary. Before, standalone instances, plain clusters and Oracle sources showed `none`. The column name is unchanged. Statuses, counts and filters are unchanged.
@@ -846,6 +692,67 @@ Resource = cluster                   -> only Aurora / Multi-AZ DB clusters
 ## The settings file (v1.7.1)
 
 One file holds every setting: `rds_backup_compliance_report.conf`, in the **same folder as `rds_backup_compliance_report.sh`**. It comes in the zip with every value filled in, is loaded automatically, and is required.
+
+### All settings
+
+Every setting, as shipped. Only change values; keep every key. `alert-on-due` is optional (missing = `yes`).
+
+| Setting | Shipped | Meaning |
+|---|---|---|
+| `profile` | empty | AWS CLI profiles, comma-separated, one per account. Empty = the current login |
+| `all-regions` / `region` | `no` / empty | `yes` = every enabled region; `no` = only `region` (empty: the profile's default region) |
+| `engine` / `identifier` | empty | Filters, comma-separated globs (e.g. `aurora-*`, `postgres`). Empty = all |
+| `check-mode` | `schedule` | `schedule` = a backup on each scheduled day; `counts` = at least N backups in a window, any weekday (see [Check mode](#check-mode-counts)) |
+| `daily` / `daily-max-age` | `7` / `26` | Daily automated backups expected, and the newest one's maximum age in hours |
+| `weekly-weekday` / `weekly-retention-days` | `sat` / `30` | Weekly backup day and how many days it is kept |
+| `monthly-rule` / `monthly` / `monthly-retention-days` | `first-sun` / `12` / `365` | Monthly backup day, months checked, and how long it is kept |
+| `replica-exempt-engines` | `oracle-*,aurora-*` | Read replicas / global secondaries of these engines are always COMPLIANT. Empty = daily check only |
+| `format` | `html,csv` | `text`, `csv`, `json`, `html`, comma-separated. Several formats need `output-dir` |
+| `output-dir` | `./reports` | Folder for report files. Empty = print one format to the screen |
+| `tz` | `Asia/Kolkata` | Second time zone shown next to UTC |
+| `non-compliant-only` | `no` | `yes` = list only NON-COMPLIANT servers (totals still count everything) |
+| `html-row-batch` | `500` | HTML page: servers shown first, and added each time you scroll to the end of the table. Filters, counts and Export CSV always cover every server. Lower it if a big page opens slowly |
+| `log-file` | `./reports/run.log` | Log of every run (appended). Empty = no log file |
+| `manual-older-than` | `90` | Also list manual snapshots older than N days (separate CSV). Empty = off |
+| `snapshot-price-per-gb` | `0.021` | USD per GB-month, for the orphaned-snapshot cost estimate |
+| `keep-reports` | `30` | Delete this tool's reports older than N days from `output-dir`. 0 = keep all |
+| `alert-email` | empty | Who gets the summary e-mail (comma-separated). Empty = no e-mail |
+| `alert-from` | empty | From address. Empty = the mail system's default |
+| `alert-on` | `noncompliant` | `noncompliant` = only when a server is NON-COMPLIANT or an AWS call failed; `always` = after every run |
+| `alert-on-due` | `yes` | With `alert-on=noncompliant`, also send the e-mail when servers are due. `no` = do not |
+| `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail only) |
+| `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
+| `exceptions` | empty | Exceptions file. Empty = `compliance_exceptions.conf` next to the script |
+| `weekly` | `auto` | `auto` = every weekly-weekday in the weekly window; N = the last N |
+| `weekly-window-days` | empty | Weekly window in days. Empty = `weekly-retention-days` |
+| `weekly-days` / `monthly-days` | `25-40` / `300-400` | Retention ranges (days) that make a recovery point weekly / monthly |
+| `tolerance-days` | `1` | Days a backup may be early or late and still count for a scheduled day (0-3). Ignored when `check-mode=counts` |
+| `daily-retention-days` | empty | Expected RDS backup retention. Empty = `daily` |
+| `retention-tolerance-days` | `1` | Allowed difference from the expected retention |
+| `yearly` | `0` | Yearly points expected. 0 = off |
+| `parallel` | `4` | Regions of one account scanned at the same time (1-32) |
+| `prefix` | `rds_backup_compliance` | Start of every report file name |
+| `aws-timeout` / `max-attempts` | `30` / `5` | AWS CLI timeout (seconds) and retries |
+| `mail-timeout` | `60` | Seconds the mail command may take |
+| `fail-on-noncompliant` | `no` | `yes` = exit code 5 when a server is NON-COMPLIANT |
+| `save-data` | `no` | `yes` = also save the raw data for a later `--merge` |
+
+Account names go at the bottom of the same file, one per line: `111111111111 = prod-payments`. A command-line option overrides a setting for one run (e.g. `--daily 14`), and `--config FILE` uses another complete copy of the file.
+
+### Policy
+
+- **Scheduled days.** A backup counts for a scheduled day if it was taken that UTC day, or up to `tolerance-days` (default 1) before or after. A scheduled day that has not ended yet is not expected yet.
+- **Creation date.** Days on or before the day a server was created are never expected.
+- **Recovery point class** comes from its retention: 25-40 days = weekly, 300-400 days = monthly, over 400 days = yearly (only when `yearly` > 0). Anything else is not counted and gets a yellow warning.
+- **Roles.** Global secondaries and read replicas get the daily check only; engines in `replica-exempt-engines` skip every check and are COMPLIANT.
+
+### Check mode: counts
+
+With `check-mode=counts` a server is compliant when it has enough backups in a window, on any weekday: `daily` of the last `daily` days, `weekly` weekly points in the last `weekly-window-days` days, and `monthly` monthly points in the last `monthly` months. A missed Saturday re-run on Monday brings the weekly check back to 4/4. `weekly-weekday`, `monthly-rule` and `tolerance-days` are ignored. Gaps name the window: `weekly 3/4 in last 30d`. See [example 11](#11-check-modecounts-count-backups-instead-of-checking-dates-v180).
+
+### Permissions (read-only)
+
+`sts:GetCallerIdentity`, `ec2:DescribeRegions`, `rds:DescribeDBClusters`, `rds:DescribeDBInstances`, `rds:DescribeGlobalClusters`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBSnapshots`, `backup:ListBackupVaults`, `backup:ListRecoveryPointsByBackupVault`, and optionally `iam:ListAccountAliases` (account name).
 
 ### 1. Edit the shipped file
 

@@ -15,7 +15,7 @@ Sample outputs (fake account `111111111111`) are in [samples/](https://github.co
 ## Requirements
 
 - Bash, `jq` and AWS CLI v2 (all there in CloudShell; Git Bash with `jq.exe` also works for merging offline).
-- Read-only IAM permissions: `sts:GetCallerIdentity`, `ec2:DescribeRegions`, `rds:DescribeDBClusters`, `rds:DescribeDBInstances`, `rds:DescribeGlobalClusters`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBSnapshots`, `backup:ListBackupVaults`, `backup:ListRecoveryPointsByBackupVault`, and optionally `iam:ListAccountAliases` (account name). See [Permissions](REFERENCE.md#permissions-read-only).
+- Read-only IAM permissions: `sts:GetCallerIdentity`, `ec2:DescribeRegions`, `rds:DescribeDBClusters`, `rds:DescribeDBInstances`, `rds:DescribeGlobalClusters`, `rds:DescribeDBClusterSnapshots`, `rds:DescribeDBSnapshots`, `backup:ListBackupVaults`, `backup:ListRecoveryPointsByBackupVault`, and optionally `iam:ListAccountAliases` (account name). See [Permissions](EXAMPLES.md#permissions-read-only).
 
 ## Quick start (CloudShell)
 
@@ -27,7 +27,7 @@ vi rds_backup_compliance_report.conf          # profile, region / all-regions, a
 ./rds_backup_compliance_report.sh                  # HTML + CSV into ./reports
 ```
 
-A quick look on the screen: `./rds_backup_compliance_report.sh -F text -o '' --non-compliant-only`. More commands with sample output: [EXAMPLES.md](EXAMPLES.md#usage-examples-v172).
+A quick look on the screen: `./rds_backup_compliance_report.sh -F text -o '' --non-compliant-only`. More commands with sample output: [EXAMPLES.md](EXAMPLES.md#usage-examples).
 
 ## What the statuses mean
 
@@ -38,9 +38,9 @@ A quick look on the screen: `./rds_backup_compliance_report.sh -F text -o '' --n
 | **NON-COMPLIANT** | At least one check fails. The **Gaps** column lists what is missing, for example `weekly 4/5 missing Sat 24 Oct`. |
 | **UNKNOWN** | A needed AWS call was denied or failed, for example `backup:ListRecoveryPointsByBackupVault`. |
 
-A server created on or before a scheduled day is not expected to have a backup for that day. A backup counts for a scheduled day if it was taken that UTC day, or up to 1 day before or after (weekly and monthly). Details: [Policy](REFERENCE.md#policy).
+A server created on or before a scheduled day is not expected to have a backup for that day. A backup counts for a scheduled day if it was taken that UTC day, or up to 1 day before or after (weekly and monthly). Details: [Policy](EXAMPLES.md#policy).
 
-Prefer counting to dates? Set `check-mode=counts` (or run with `--check-mode counts`). A server is then compliant when it has enough backups in a window, on any weekday: 7 of the last 7 days (daily), 4 weekly points in the last 30 days and 12 monthly points in the last 12 months. A missed Saturday that you re-run on Monday brings the weekly check back to 4/4. Gaps read `weekly 3/4 in last 30d`. Details: [Check mode](REFERENCE.md#check-mode-counts-v180).
+Prefer counting to dates? Set `check-mode=counts` (or run with `--check-mode counts`). A server is then compliant when it has enough backups in a window, on any weekday: 7 of the last 7 days (daily), 4 weekly points in the last 30 days and 12 monthly points in the last 12 months. A missed Saturday that you re-run on Monday brings the weekly check back to 4/4. Gaps read `weekly 3/4 in last 30d`. Details: [Check mode](EXAMPLES.md#check-mode-counts).
 
 ## Most-used settings
 
@@ -56,7 +56,7 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 | `monthly-rule` / `monthly` / `monthly-retention-days` | `first-sun` / `12` / `365` | Monthly backup day, months checked, how long it is kept |
 | `tolerance-days` | `1` | Days a backup may be early or late and still count (0-3). Not used when `check-mode=counts` |
 | `format` / `output-dir` | `html,csv` / `./reports` | Report formats and where they go |
-| `html-row-batch` | `500` | HTML page: servers shown at a time; more appear as you scroll (counts and Export CSV cover all). See [the reference](REFERENCE.md#html-page-size-and-speed-html-row-batch-v190) |
+| `html-row-batch` | `500` | HTML page: servers shown at a time; more appear as you scroll (counts and Export CSV cover all). See [example 14](EXAMPLES.md#14-many-accounts-a-fast-html-page-with-html-row-batch-v190) |
 | `alert-email` | empty | Who gets an e-mail summary. Empty = no e-mail |
 | `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail) |
 | `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
@@ -64,27 +64,11 @@ Every setting is in [rds_backup_compliance_report.conf](rds_backup_compliance_re
 
 **CSV size (v1.12.0):** the compliance CSV (and the e-mail attachment) now has 25 columns: account_id, account_name, region, identifier, engine, type, global_role, status, not_yet_due, daily / weekly / monthly status, then daily_found, daily_expected, weekly_found, weekly_expected, monthly_found, monthly_expected (plain numbers), then yearly_status, yearly_found and yearly_expected when yearly is on, then latest_weekly, latest_monthly, last automated backup, retention_days, backup_plans, gaps and warnings. With an exceptions file, the exception columns are added at the end. Run with `--full-csv` to get every column (about 54); there is no conf setting for it. The HTML report's Download CSV picker still offers every column.
 
-All 45 settings, with allowed values: [the settings file](REFERENCE.md#the-settings-file-v171) in the reference, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
+All 45 settings, with allowed values: [All settings](EXAMPLES.md#all-settings) in the examples, or the **Settings reference** tab of the [simulator](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html).
 
 ## Monday check for missing weekly and monthly backups
 
-One cron job on Monday at 6:00 AM IST, with `--tolerance-days 2` and the HTML and CSV reports attached to the e-mail, is enough. On Monday the team filters the **Latest weekly** and **Latest monthly** columns for `DUE` or `MISSED` (in the HTML report, the **Issue** dropdown option **Due** lists the servers whose latest weekly or monthly slot is DUE) and takes the missing backups by **Tuesday 5:30 AM IST**. With `tolerance-days=2` those backups still count for Saturday's weekly and, in the first week of the month, for the first Sunday's monthly. Cron line and sample output: [EXAMPLES.md, example 13](EXAMPLES.md#13-monday-check-for-missing-weekly-and-monthly-backups). The **Due** option leaves out a DUE weekly (or monthly) slot when the server has an active exception covering `weekly` (or `monthly`) or `all`; the Latest weekly / Latest monthly cells still show `DUE`.
-
-Every alert e-mail (HTML body and plain-text fallback) starts with a **What to do** box of four fixed instruction lines, shown whatever the server statuses and with no server counts:
-
-```text
-What to do:
-  Due: The latest weekly or monthly backup failed or hasn't run yet, and its backup window is still open. Fix the issue and take an on-demand AWS Backup by Tuesday 5:30 AM IST so it is counted. To see these servers, open the HTML report and choose Due in the Issue filter.
-  NON-COMPLIANT: fix the cause shown in Gaps before the next scheduled backup; missed slots can't be filled.
-  Daily missed: fix the cause (stopped instance, retention, backup window) before tonight's backup window; automated backups can't be run manually.
-  Manual RDS snapshots don't count; use on-demand AWS Backup only.
-```
-
-The lines are fixed text, so the box needs no setting and adds none to the conf.
-
-**DUE SERVERS table in the alert e-mail:** the HTML body lists the servers whose latest weekly or latest monthly backup is DUE (the window is still open and no backup is there yet) in an amber table above the NON-COMPLIANT servers table. Columns: Account, Server, Region, Engine, Due backup (for example `Weekly (Sat 12 Dec)`) and Deadline, the time the window closes, in the conf time zone (`Deadline (IST)`). A server due for both weekly and monthly has one row for each. The table is left out when no server is due. A latest weekly (or monthly) slot that is DUE is left out of the Due lists (Due tile and breakdown, DUE SERVERS table, the due-only e-mail and its subject) when the server has an active exception (`yes`, or `partial` for a typed exception) covering `weekly` (or `monthly`) or `all`. Expired exceptions and exceptions for other backup types do not change the Due lists.
-
-With `alert-on=noncompliant`, the e-mail is also sent when servers are due even if no server is NON-COMPLIANT and no AWS call failed, so the team hears about it while the window is still open. The optional `alert-on-due` setting controls this: `yes` (shipped) sends it, `no` keeps the old behaviour. If the line is missing from an older conf, it counts as `yes`. A due-only e-mail has the subject `[rds_backup_compliance] DUE: 0 non-compliant of N, P% compliant, D due` and an amber DUE banner, in the HTML body and the plain-text fallback.
+One cron job on Monday at 6:00 AM IST, with `--tolerance-days 2` and the HTML and CSV reports attached to the e-mail, is enough. On Monday the team filters **Latest weekly** and **Latest monthly** for `DUE` or `MISSED` (in the HTML report, **Issue** dropdown option **Due**) and takes the missing backups by **Tuesday 5:30 AM IST**. With `tolerance-days=2` those backups still count for Saturday's weekly and, in the first week of the month, for the first Sunday's monthly. The cron line, the alert e-mail layout and sample output: [EXAMPLES.md, example 13](EXAMPLES.md#13-monday-check-for-missing-weekly-and-monthly-backups).
 
 ## Exit codes
 
@@ -100,10 +84,8 @@ With `alert-on=noncompliant`, the e-mail is also sent when servers are due even 
 
 ## More docs
 
-- [REFERENCE.md](REFERENCE.md): the full reference. Policy, role rules, outputs, orphaned snapshots, several accounts, parallel scanning, the settings file, `keep-reports`, e-mail, exceptions, permissions, limitations, tests and technical version notes.
 - [EXAMPLES.md](EXAMPLES.md): usage examples with sample output.
-- [CHANGELOG.md](CHANGELOG.md): what changed in each release. Also on the [What's new](https://manideepgrandhi.github.io/rds-backup-compliance/) page.
-- [compliance_exceptions.conf](compliance_exceptions.conf): approved exceptions (see [Compliance exceptions](REFERENCE.md#compliance-exceptions-v160)). The shipped file has one commented example, so no exception is active. The 3rd field can name the backup types an exception covers (`monthly`, `weekly,monthly`, or `all`); only failures of those backups are excused, and any other failure keeps the server NON-COMPLIANT.
+- [compliance_exceptions.conf](compliance_exceptions.conf): approved exceptions (see [Exceptions](EXAMPLES.md#exceptions-v160)). The shipped file has one commented example, so no exception is active. The 3rd field can name the backup types an exception covers (`monthly`, `weekly,monthly`, or `all`); only failures of those backups are excused, and any other failure keeps the server NON-COMPLIANT.
 - In [docs/](https://github.com/manideepgrandhi/rds-backup-compliance/tree/main/docs/):
   - [rds_compliance_simulator.html](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_compliance_simulator.html): enter a creation date and backups and see how a server is marked, in `schedule` or `counts` check mode. It also has a **Settings reference** tab and a **Run examples** tab.
   - [rds_code_walkthrough.html](https://github.com/manideepgrandhi/rds-backup-compliance/blob/main/docs/rds_code_walkthrough.html): step-by-step walk through the code that runs and the files it uses.
