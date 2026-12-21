@@ -391,7 +391,7 @@ Add `alert-email` (example 6) so someone hears about exit 5 without reading the 
 
 ### 10. Exceptions file: where it goes and how to check it
 
-`compliance_exceptions.conf` next to the script is loaded automatically (the shipped file has one commented example, so no exception is active). Elsewhere, point to it with `--exceptions FILE` (or `exceptions=FILE` in the conf). Each line has 5 fields: `account_id | identifier | scope | expires | reason`.
+`compliance_exceptions.conf` next to the script is loaded automatically (the shipped file has one commented example, so no exception is active). Elsewhere, point to it with `--exceptions FILE` (or `exceptions=FILE` in the conf). Each line for `all` (or legacy `backup` / `patch,backup`) has 5 fields: `account_id | identifier | scope | expires | reason`. A line that names backup types (`daily`, `weekly`, `monthly`, `yearly`) has 6 fields, with `start_date` right before `expires`: `account_id | identifier | scope | start_date | expires | reason` (see [Exception start_date](#exception-start_date)).
 ```bash
 # Uncomment the example in compliance_exceptions.conf, or add your own line:
 echo '111111111111 | legacy-mysql | backup | 2027-03-31 | Decommission in Q1, CHG-2001 (owner: dba-team)' >> compliance_exceptions.conf
@@ -647,7 +647,7 @@ Every column (about 54: the found / expected / target numbers per schedule, rete
 ./rds_backup_compliance_report.sh -P prod -r us-east-1 -F csv -o ./out --full-csv
 ```
 
-With an exceptions file, the five exception columns (`exception`, `exception_reason`, `exception_expires`, `exception_flag`, `actual_status`) come last in both files. The HTML report's Download CSV picker always lists every column, whichever file the script wrote.
+With an exceptions file, the six exception columns (`exception`, `exception_reason`, `exception_start_date`, `exception_expires`, `exception_flag`, `actual_status`) come last in both files. The HTML report's Download CSV picker always lists every column, whichever file the script wrote.
 ## Role column: `primary` instead of `none` (v1.7.0)
 
 The `global_role` column (CSV, JSON, text and HTML) now says `primary` for every instance or cluster that is not a replica or a global-database secondary. Before, standalone instances, plain clusters and Oracle sources showed `none`. The column name is unchanged. Statuses, counts and filters are unchanged.
@@ -898,7 +898,7 @@ rds_backup_compliance_report.sh v1.7.2 · jumpbox-01 · 2026-11-18 01:10:13 UTC
 
 ## Exceptions (v1.6.0)
 
-Approved exceptions for servers you know are non-compliant. Same shared file as rds-patch-compliance and rds-compliance-report. Matched, unexpired entries (scope `backup` or `patch,backup`) show as **Compliant (exception)** / `COMPLIANT (EXCEPTION)`, count as compliant in every %, and appear in the pop-up as `compliant N (incl. X exceptions)`. The HTML gets an Exception column and an Exceptions quick filter (all / exceptions only / non-exceptions / expiring soon or no longer needed / expired). Flags: **expiring soon** (14 days or less), **no longer needed** (already compliant), **exception expired**. CSV columns at the end: `exception`, `exception_reason`, `exception_expires`, `exception_flag`, `actual_status`. The file ships next to the script with one commented example, so no exception is active; comments only (or no file) means the reports are exactly as before. Applied when the report is built; `--save-data` files never change.
+Approved exceptions for servers you know are non-compliant. Same shared file as rds-patch-compliance and rds-compliance-report. Matched, unexpired entries (scope `backup` or `patch,backup`) show as **Compliant (exception)** / `COMPLIANT (EXCEPTION)`, count as compliant in every %, and appear in the pop-up as `compliant N (incl. X exceptions)`. The HTML gets an Exception column and an Exceptions quick filter (all / exceptions only / non-exceptions / expiring soon or no longer needed / expired). Flags: **expiring soon** (14 days or less), **no longer needed** (already compliant), **exception expired**. CSV columns at the end: `exception`, `exception_reason`, `exception_start_date`, `exception_expires`, `exception_flag`, `actual_status`. The file ships next to the script with one commented example, so no exception is active; comments only (or no file) means the reports are exactly as before. Applied when the report is built; `--save-data` files never change.
 
 ### 1. Edit the file
 
@@ -906,7 +906,7 @@ Approved exceptions for servers you know are non-compliant. Same shared file as 
 vi /home/cloudshell-user/rds-backup-compliance/compliance_exceptions.conf
 ```
 
-One entry per line, all five fields required (`account_id | identifier | scope | expires | reason`). The shipped file already has the notes and one commented example. Uncomment it, or add your own line:
+One entry per line: 5 fields for `all` / legacy `backup` (`account_id | identifier | scope | expires | reason`), or 6 fields with `start_date` right before `expires` (`account_id | identifier | scope | start_date | expires | reason`). `start_date` is required when the scope names backup types (`daily`, `weekly`, `monthly`, `yearly`); see [Exception start_date](#exception-start_date). The shipped file already has the notes and one commented example. Uncomment it, or add your own line:
 
 ```text
 # account_id | identifier   | scope        | expires    | reason
@@ -915,6 +915,33 @@ One entry per line, all five fields required (`account_id | identifier | scope |
 ```
 
 `expires` is mandatory `YYYY-MM-DD` (UTC), last day the exception applies. `#` comments and blank lines are ignored.
+
+### Exception start_date
+
+An exception is meant for **past** missed backups. `start_date` sits right before `expires`, so the line reads *from → until*, and `reason` stays last (a reason may still contain `|`):
+
+```text
+# account_id   | identifier     | scope          | start_date | expires    | reason
+077539374103 | prod-new-pg    | weekly,monthly | 2026-12-21 | 2027-12-31 | Onboarded Dec 21
+077539374103 | prod-orders-pg | monthly        | 2026-04-01 | 2027-04-30 | Missed Jan-Mar 2026 monthly backups
+077539374103 | legacy-app     | all            |            | 2027-03-31 | Decommission Q1
+```
+
+Rules:
+- `start_date` is **required** when the scope names backup types (`daily`, `weekly`, `monthly`, `yearly`, or a combo such as `weekly,monthly`). A typed line without it stops the run with `file:line`.
+- `start_date` is **optional** for `all` (and legacy `backup` / `patch,backup`). Old 5-field `all` lines keep working: `all` without `start_date` hides every failure, and Due, until `expires`.
+- `start_date` must be a real `YYYY-MM-DD` date (UTC) and not after `expires`.
+
+What it does, for the backup types the exception covers:
+- Misses on scheduled days **before** `start_date` are excused. The server shows `Compliant (exception)`, and those old misses are not listed as gaps. The covered backups are counted from `start_date` on (`0/0`, then `1/1`, `2/2`, ...).
+- Backups scheduled **on or after** `start_date` are checked normally. While the window is open the server is listed in **DUE SERVERS** with the purple `exception` tag. If the backup is missed, the server becomes **NON-COMPLIANT** with `exception` = `partial` and the red badge `NOT EXCUSED (missed backup after <start_date>)`.
+- A failure of a backup type the exception does **not** cover stays **NON-COMPLIANT** with `NOT EXCUSED (failing backup not covered)`, as before.
+
+Where `start_date` shows up:
+- `--check-config`: `... scope=backup (weekly,monthly) start_date 2026-12-21 expires 2027-12-31 - Onboarded Dec 21`
+- E-mail and text summary, Exceptions box: `... prod-new-pg until 2027-12-31, covers weekly + monthly (before 2026-12-21), actual ...`
+- HTML report: the Exception column adds `from 2026-12-21` above `until 2027-12-31`.
+- CSV: the new `exception_start_date` column, between `exception_reason` and `exception_expires`.
 
 ### 2. Default run (file next to the script)
 

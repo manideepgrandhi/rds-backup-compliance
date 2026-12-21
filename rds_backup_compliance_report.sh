@@ -475,7 +475,7 @@ exc_trim() { local -n _v="$1"; _v="${_v#"${_v%%[![:space:]]*}"}"; _v="${_v%"${_v
 # load_exceptions: read and validate the exceptions file (--exceptions, else compliance_exceptions.conf
 # next to the script; no file, or comments only, = feature off). Sets EXC_JSON (entries as JSON, or null) and EXC_PATH.
 load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments only) or a JSON array of entries; EXC_PATH = the file used
-    local f="$EXC_FILE" line n=0 acct id scope exp reason s y m d dim k tsv=""
+    local f="$EXC_FILE" line n=0 acct id scope exp reason s y m d dim k tsv="" f4 f5 rest start start_day pipes
     local -a sc=()
     local -A seen=()
     if [[ -z "$f" ]]; then f="$SCRIPT_DIR/compliance_exceptions.conf"; [[ -f "$f" ]] || return 0; fi
@@ -483,11 +483,33 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments on
     while IFS= read -r line || [[ -n "$line" ]]; do
         n=$((n + 1)); line="${line%$'\r'}"
         [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
-        [[ "$line" == *'|'*'|'*'|'*'|'* ]] || die 1 "Exceptions $f:$n: expected 5 fields 'account_id | identifier | scope | expires | reason'"
-        IFS='|' read -r acct id scope exp reason <<<"$line"
-        exc_trim acct; exc_trim id; exc_trim scope; exc_trim exp; reason="${reason//[$'\001'-$'\037']/ }"; exc_trim reason
-        [[ -n "$acct" && -n "$id" && -n "$scope" && -n "$exp" && -n "$reason" ]] \
-            || die 1 "Exceptions $f:$n: missing field (all of account_id, identifier, scope, expires, reason are required)"
+        [[ "$line" == *'|'*'|'*'|'*'|'* ]] || die 1 "Exceptions $f:$n: expected 5 fields 'account_id | identifier | scope | expires | reason' or 6 fields 'account_id | identifier | scope | start_date | expires | reason'"
+        # 5 fields: account | identifier | scope | expires | reason (reason may contain |)
+        # 6 fields: account | identifier | scope | start_date | expires | reason (reason may contain |)
+        # A 6-field line is recognised when the 5th field is a YYYY-MM-DD date, or when the line has 6 or more fields and
+        # the 4th field is empty or a date and the scope names backup types (a 5-field typed line is refused anyway).
+        IFS='|' read -r acct id scope f4 f5 rest <<<"$line"
+        exc_trim acct; exc_trim id; exc_trim scope; exc_trim f4; local f5t="$f5"; exc_trim f5t
+        pipes="${line//[^|]/}"; local six=0
+        local scope_l="${scope,,}"; scope_l="${scope_l//[[:space:]]/}"
+        if [[ "$f5t" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then six=1
+        elif (( ${#pipes} >= 5 )) && [[ -z "$f4" || "$f4" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] && [[ -n "$f5t" ]] && [[ "$scope_l" =~ (^|,)(daily|weekly|monthly|yearly)(,|$) ]]; then six=1
+        elif (( ${#pipes} >= 5 )) && [[ -z "$f4" ]] && [[ -n "$f5t" ]]; then six=1
+        fi
+        if (( six )); then
+            start="$f4"; exp="$f5t"; reason="$rest"
+        else
+            start=""; IFS='|' read -r acct id scope exp reason <<<"$line"
+            exc_trim acct; exc_trim id; exc_trim scope; exc_trim exp
+        fi
+        reason="${reason//[$'\001'-$'\037']/ }"; exc_trim reason
+        if (( six )); then
+            [[ -n "$acct" && -n "$id" && -n "$scope" && -n "$exp" && -n "$reason" ]] \
+                || die 1 "Exceptions $f:$n: missing field (account_id, identifier, scope, expires and reason are required; start_date may be empty only for scope all)"
+        else
+            [[ -n "$acct" && -n "$id" && -n "$scope" && -n "$exp" && -n "$reason" ]] \
+                || die 1 "Exceptions $f:$n: missing field (all of account_id, identifier, scope, expires, reason are required)"
+        fi
         [[ "$acct" =~ ^[0-9]{12}$ ]] || die 1 "Exceptions $f:$n: account_id must be 12 digits (got '$acct')"
         [[ "$id" =~ ^[A-Za-z][A-Za-z0-9-]{0,62}$ ]] \
             || die 1 "Exceptions $f:$n: identifier '$id' is not a DB instance / cluster identifier (letters, digits, hyphens; no wildcards)"
@@ -496,7 +518,6 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments on
         (( ${#sc[@]} )) || die 1 "Exceptions $f:$n: scope must be patch, backup or patch,backup"
         k=""; types=""; hasbk=0
         for s in "${sc[@]}"; do
-            # backup types: daily / weekly / monthly / yearly (or all) in the scope field = backup scope; a type list covers only those types
             case "$s" in
                 daily|weekly|monthly|yearly)
                     [[ ",$types," == *",$s,"* ]] && die 1 "Exceptions $f:$n: scope lists '$s' twice"
@@ -510,12 +531,26 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments on
         done
         scope="$k"
         (( hasbk )) && types=""   # backup (or patch,backup) = all backup types
+        # typed backup scopes (daily / weekly / monthly / yearly, not all) must give start_date: only misses before it are excused
+        if [[ -n "$types" && -z "$start" ]]; then
+            die 1 "Exceptions $f:$n: typed backup exceptions (scope '$scope_l') require start_date (YYYY-MM-DD) before expires: 'account_id | identifier | scope | start_date | expires | reason'. Misses before start_date are excused; backups on or after it are checked normally"
+        fi
+        # start_date: optional for all / legacy; when given, a real YYYY-MM-DD date and not after expires
+        start_day=""
+        if [[ -n "$start" ]]; then
+            [[ "$start" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]] || die 1 "Exceptions $f:$n: start_date must be a date YYYY-MM-DD (got '$start')"
+            y=$((10#${BASH_REMATCH[1]})); m=$((10#${BASH_REMATCH[2]})); d=$((10#${BASH_REMATCH[3]}))
+            case "$m" in 1|3|5|7|8|10|12) dim=31 ;; 4|6|9|11) dim=30 ;;
+                2) if (( (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 )); then dim=29; else dim=28; fi ;; *) dim=0 ;; esac
+            (( m >= 1 && m <= 12 && d >= 1 && d <= dim && y >= 2000 )) || die 1 "Exceptions $f:$n: start_date '$start' is not a valid date"
+        fi
         # expires: mandatory YYYY-MM-DD that is a real calendar date (leap years checked)
         [[ "$exp" =~ ^([0-9]{4})-([0-9]{2})-([0-9]{2})$ ]] || die 1 "Exceptions $f:$n: expires must be a date YYYY-MM-DD (got '$exp'); an expiry date is mandatory"
         y=$((10#${BASH_REMATCH[1]})); m=$((10#${BASH_REMATCH[2]})); d=$((10#${BASH_REMATCH[3]}))
         case "$m" in 1|3|5|7|8|10|12) dim=31 ;; 4|6|9|11) dim=30 ;;
             2) if (( (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 )); then dim=29; else dim=28; fi ;; *) dim=0 ;; esac
         (( m >= 1 && m <= 12 && d >= 1 && d <= dim && y >= 2000 )) || die 1 "Exceptions $f:$n: expires '$exp' is not a valid date"
+        if [[ -n "$start" && "$start" > "$exp" ]]; then die 1 "Exceptions $f:$n: start_date '$start' is after expires '$exp'"; fi
         # the same account + identifier (any case) may appear only once per scope
         for s in "${sc[@]}"; do
             case "$s" in daily|weekly|monthly|yearly|all) s=backup ;; esac
@@ -524,18 +559,15 @@ load_exceptions() {   # -> EXC_JSON: "null" (feature off: no file or comments on
             [[ -n "${seen[$k]:-}" ]] && die 1 "Exceptions $f:$n: duplicate entry for $acct $id ($s), already on line ${seen[$k]}"
             seen[$k]=$n
         done
-        tsv+="$n"$'\t'"$acct"$'\t'"$id"$'\t'"$scope"$'\t'"$exp"$'\t'"$types"$'\t'"$reason"$'\n'
+        tsv+="$n"$'\t'"$acct"$'\t'"$id"$'\t'"$scope"$'\t'"$exp"$'\t'"$types"$'\t'"$start"$'\t'"$reason"$'\n'
     done <"$f"
     EXC_PATH="$f"
-    # Comments and blanks only (or a shipped file with the example still commented): feature off,
-    # same reports as with no file. EXC_PATH is kept so --check-config can show the file was found.
     if [[ -z "$tsv" ]]; then
         EXC_JSON="null"
         return 0
     fi
-    # tab-separated lines -> JSON array [{line, account, identifier, scopes, expires, reason}]
     EXC_JSON="$(printf '%s' "$tsv" | jq -Rcs 'split("\n") | map(select(. != "") | split("\t")
-        | {line: (.[0] | tonumber), account: .[1], identifier: .[2], scopes: (.[3] | split(",")), expires: .[4], backup_types: (if .[5] == "" then null else (.[5] | split(",")) end), reason: (.[6:] | join(" "))})' | tr -d '\r')" \
+        | {line: (.[0] | tonumber), account: .[1], identifier: .[2], scopes: (.[3] | split(",")), expires: .[4], backup_types: (if .[5] == "" then null else (.[5] | split(",")) end), start_date: (if .[6] == "" then null else .[6] end), reason: (del(.[0], .[1], .[2], .[3], .[4], .[5], .[6]) | join(" "))})' | tr -d '\r')" \
         || die 1 "Exceptions $f: cannot convert the entries (jq)"
     return 0
 }
@@ -594,7 +626,7 @@ check_config() {
         else echo "Exceptions: none"; fi
     else
         echo "Exceptions ($(jqv -r 'length' <<<"$EXC_JSON")); today is $today UTC:"
-        jqv -r --arg today "$today" '.[] | "  line \(.line): \(.account) \(.identifier) scope=\(.scopes | join(",")) expires \(.expires)"
+        jqv -r --arg today "$today" '.[] | "  line \(.line): \(.account) \(.identifier) scope=\(.scopes | join(","))\(if .backup_types then " (\(.backup_types | join(",")))" else "" end)\(if .start_date then " start_date \(.start_date)" else "" end) expires \(.expires)"
               + (if .expires < $today then " EXPIRED" else "" end)
               + (if (.scopes | index("backup")) then "" else " (patch only: not applied by this script)" end)
               + " - \(.reason)"' <<<"$EXC_JSON"
