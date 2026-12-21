@@ -408,7 +408,7 @@ def exc_apply:   # backup scope; status becomes COMPLIANT so every count, %, --f
   | . + $v + {actual_status: .status}
   | if $e == null then .
     else . + {exception_covers: exc_covers($e),
-              # backup types the exception covers (all four when no type is named); used to leave covered DUE slots out of the Due lists
+              # backup types the exception covers (all four when no type is named); used by the Due lists (only an active exception covering all backups leaves a server out of Due)
               exception_types: (if ($e.backup_types // null) == null then ["daily","weekly","monthly","yearly"] else $e.backup_types end)}
     # typed exception: excused only when every failing backup type is covered (UNKNOWN or other failures are not excused)
     | if $v.exception == "yes" and ($e.backup_types // null) != null and (.actual_status | IN("NON-COMPLIANT", "UNKNOWN"))

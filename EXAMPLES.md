@@ -197,23 +197,23 @@ The script needs `mail`, `mailx` or `sendmail` on the machine. `sendmail` is pre
 sed -i 's/^alert-email=.*/alert-email=dba-team@example.com,oncall@example.com/; s/^alert-from=.*/alert-from=rds-reports@example.com/' rds_backup_compliance_report.conf
 ./rds_backup_compliance_report.sh --check-config | grep -E '^  alert-|^  attach-|^E-mail|mail command'
 ./rds_backup_compliance_report.sh --alert-test                       # test e-mail only, no AWS calls
-./rds_backup_compliance_report.sh                                    # alert-on=noncompliant: sent, 3 NON-COMPLIANT
-./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*'                     # all compliant: not sent
-./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*' --alert-on always   # sent anyway
+./rds_backup_compliance_report.sh                                    # alert-on=always (shipped): sent, 3 NON-COMPLIANT
+./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*'                     # all compliant: sent too (alert-on=always)
+./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*' --alert-on noncompliant   # all compliant: not sent
 ```
 ```text
   alert-email                dba-team@example.com,oncall@example.com conf
   alert-from                 rds-reports@example.com        conf
-  alert-on                   noncompliant                   conf
-E-mail: to dba-team@example.com oncall@example.com when NON-COMPLIANT or AWS errors
+  alert-on                   always                         conf
+E-mail: to dba-team@example.com oncall@example.com when every run
   attach-html                yes                           conf
   attach-csv                 yes                           conf
   mail command: /home/dba/bin/sendmail (HTML body with a text fallback; attaches the HTML report and the compliance CSV)
 
 2026-11-18 08:12:44 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] TEST e-mail from jumpbox-01
 2026-11-18 08:12:45 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 50% compliant
-2026-11-18 08:12:46 [INFO] E-mail: not sent (alert-on=noncompliant and everything is compliant)
-2026-11-18 08:12:47 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] COMPLIANT: 0 non-compliant of 1, 100% compliant
+2026-11-18 08:12:46 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] COMPLIANT: 0 non-compliant of 1, 100% compliant
+2026-11-18 08:12:47 [INFO] E-mail: not sent (alert-on=noncompliant and everything is compliant)
 ```
 The NON-COMPLIANT e-mail (plain-text fallback; the HTML body has the same facts in a table). With sendmail the HTML report and the compliance CSV are attached under short names from `attach-prefix`:
 ```text
@@ -250,7 +250,7 @@ rds_backup_compliance_report.sh v1.7.2 · jumpbox-01 · 2026-11-18 08:12:44 IST
 ```
 The test e-mail body: `Test e-mail from rds_backup_compliance_report.sh v1.7.2 on jumpbox-01 at 2026-11-18 08:12:44 IST. No AWS calls were made.`
 
-**DUE SERVERS table and `alert-on-due`.** The HTML body of the alert e-mail has an amber **DUE SERVERS** table above the NON-COMPLIANT servers table, listing each server whose latest weekly or latest monthly backup is DUE, with the deadline (when the window closes, IST). It is left out when no server is due. With `alert-on=noncompliant`, `alert-on-due=yes` (shipped; also the value when the line is missing) sends the e-mail when servers are due even if nothing is NON-COMPLIANT and no AWS call failed; `alert-on-due=no` does not. A latest weekly (or monthly) slot that is DUE is left out of the Due lists (Due tile and breakdown, DUE SERVERS table, the due-only e-mail and its subject) when the server has an active exception (`yes`, or `partial` for a typed exception) covering `weekly` (or `monthly`) or `all`. Expired exceptions and exceptions for other backup types do not change the Due lists.
+**DUE SERVERS table and `alert-on-due`.** The HTML body of the alert e-mail has an amber **DUE SERVERS** table above the NON-COMPLIANT servers table, listing each server whose latest weekly or latest monthly backup is DUE, with the deadline (when the window closes, IST). It is left out when no server is due. With `alert-on=noncompliant`, `alert-on-due=yes` (shipped; also the value when the line is missing) sends the e-mail when servers are due even if nothing is NON-COMPLIANT and no AWS call failed; `alert-on-due=no` does not. A server is left out of the Due lists (Due tile and breakdown, DUE SERVERS table, the due-only e-mail and its subject) only when it has an active exception covering `all` (or legacy `backup` / `patch,backup`). Exceptions are meant for older gaps, so a server with an active typed exception (`daily`, `weekly`, `monthly`, `yearly`, or a combo, `yes` or `partial`) still appears when its latest weekly or monthly backup is DUE; its DUE SERVERS row shows a small purple `exception` tag under the due backup, and the Due tile shows `incl. N exception` (the text summary adds `(incl. N exception)` to the `Due:` line). Expired exceptions count as DUE normally. NON-COMPLIANT lists and the compliance % are not affected.
 
 Sample from the test mock, Monday 14 Dec 2026, 6:00 AM IST, `--tolerance-days 2`, prod account with the `due_rules` servers (12 servers, 4 NON-COMPLIANT, 2 due). HTML body, the DUE SERVERS table and the heading under it:
 
@@ -265,8 +265,8 @@ NON-COMPLIANT servers (4)
 
 Due-only case: only `dec11-noweekly-pg` (COMPLIANT, latest weekly DUE), `alert-on=noncompliant`:
 ```bash
-./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com
-./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on-due no
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on noncompliant
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on noncompliant --alert-on-due no
 ```
 ```text
 2026-12-14 06:00:00 [INFO] E-mail: sending because servers are due (alert-on-due=yes)
@@ -566,7 +566,7 @@ account_id,region,identifier,weekly_status,latest_weekly,monthly_status,latest_m
 ```
 Filter `latest_weekly` or `latest_monthly` for `DUE` or `MISSED`: `orders-aurora-pg15` and `hr-aurora-pg` need this Saturday's weekly backup, and both missed the first Sunday monthly backup. `fresh-pg` (created 09 Dec, after the 06 Dec monthly day) shows `NOT YET DUE (first due Sun 03 Jan 2027)` for Latest monthly, so it is not in the Due list.
 
-In the HTML report, the **Issue** dropdown option **Due** does the same: it shows `orders-aurora-pg15` and `hr-aurora-pg` (2 of 13 shown). The Latest weekly and Latest monthly columns show which slot is DUE for each one. The **Due** option leaves out a DUE weekly (or monthly) slot when the server has an active exception covering `weekly` (or `monthly`) or `all`; the Latest weekly / Latest monthly cells still show `DUE`.
+In the HTML report, the **Issue** dropdown option **Due** does the same: it shows `orders-aurora-pg15` and `hr-aurora-pg` (2 of 13 shown). The Latest weekly and Latest monthly columns show which slot is DUE for each one. The **Due** option leaves out only servers with an active exception covering `all`; servers with an active typed exception (`weekly`, `monthly`, ...) still appear when their latest weekly or monthly backup is DUE. The Latest weekly / Latest monthly cells still show `DUE`.
 
 To rerun a missing backup, start an on-demand AWS Backup job whose retention falls in the weekly or monthly class from the conf (`weekly-days=25-40`, `monthly-days=300-400`):
 ```bash
@@ -718,12 +718,12 @@ Every setting, as shipped. Only change values; keep every key. `alert-on-due` is
 | `keep-reports` | `30` | Delete this tool's reports older than N days from `output-dir`. 0 = keep all |
 | `alert-email` | empty | Who gets the summary e-mail (comma-separated). Empty = no e-mail |
 | `alert-from` | empty | From address. Empty = the mail system's default |
-| `alert-on` | `noncompliant` | `noncompliant` = only when a server is NON-COMPLIANT or an AWS call failed; `always` = after every run |
+| `alert-on` | `always` | `noncompliant` = only when a server is NON-COMPLIANT or an AWS call failed; `always` = after every run |
 | `alert-on-due` | `yes` | With `alert-on=noncompliant`, also send the e-mail when servers are due. `no` = do not |
 | `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail only) |
 | `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
 | `exceptions` | empty | Exceptions file. Empty = `compliance_exceptions.conf` next to the script |
-| `weekly` | `auto` | `auto` = every weekly-weekday in the weekly window; N = the last N |
+| `weekly` | `4` | `auto` = every weekly-weekday in the weekly window; N = the last N |
 | `weekly-window-days` | empty | Weekly window in days. Empty = `weekly-retention-days` |
 | `weekly-days` / `monthly-days` | `25-40` / `300-400` | Retention ranges (days) that make a recovery point weekly / monthly |
 | `tolerance-days` | `1` | Days a backup may be early or late and still count for a scheduled day (0-3). Ignored when `check-mode=counts` |

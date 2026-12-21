@@ -237,7 +237,7 @@ var DEFAULT_CONF = {
   "weekly-weekday":"sat", "weekly-retention-days":"30",
   "monthly-rule":"first-sun", "monthly":"12", "monthly-retention-days":"365",
   "replica-exempt-engines":"oracle-*,aurora-*",
-  "weekly":"auto", "weekly-window-days":"", "weekly-days":"25-40", "monthly-days":"300-400",
+  "weekly":"4", "weekly-window-days":"", "weekly-days":"25-40", "monthly-days":"300-400",
   "tolerance-days":"1", "daily-retention-days":"", "retention-tolerance-days":"1", "yearly":"0"
 };
 
@@ -1133,7 +1133,7 @@ var REF_GROUPS = [
     accepts: "Comma-separated addresses; each must be one plain address (no spaces, no <code>; | &amp; $</code> characters). A bad address stops the run (exit 1).", flag: "<code>--alert-email ADDR</code> (repeatable or comma-separated); <code>--alert-test</code> sends a test mail and exits." },
   { k: "alert-from", def: "(empty)", kind: "ops", what: "The From address. Empty = the mail system's default.",
     accepts: "One plain address, or empty.", flag: "<code>--alert-from ADDR</code>" },
-  { k: "alert-on", def: "noncompliant", kind: "ops", what: "<code>noncompliant</code> = send only when a server is NON-COMPLIANT or an AWS call failed (UNKNOWN rows or failed regions); servers covered by an exception count as compliant. <code>always</code> = send after every run.",
+  { k: "alert-on", def: "always", kind: "ops", what: "<code>noncompliant</code> = send only when a server is NON-COMPLIANT or an AWS call failed (UNKNOWN rows or failed regions); servers covered by an exception count as compliant. <code>always</code> = send after every run.",
     accepts: "noncompliant or always (any case); anything else stops the run (exit 1).", flag: "<code>--alert-on WHEN</code>" },
   { k: "alert-on-due", def: "yes", kind: "ops", what: "<code>yes</code> = with <code>alert-on=noncompliant</code>, also send the e-mail when servers are due (latest weekly or monthly backup window still open, no backup yet) even if no server is NON-COMPLIANT and no AWS call failed. <code>no</code> = do not. Optional: if the line is missing, it counts as yes.",
     accepts: "yes or no (also 1 / 0, y / n, true / false, on / off, any case).", flag: "<code>--alert-on-due YES|NO</code>" },
@@ -1149,7 +1149,7 @@ var REF_GROUPS = [
     accepts: "A 12-digit account number, <code>=</code>, then the name (at most 64 characters; a trailing <code># comment</code> and surrounding quotes are removed). Each account may appear once; a repeat stops the run (exit 1).", flag: "none: conf file only" }
  ]},
  { id: "advanced", title: "Advanced (rarely changed)", intro: "The fine print of the rules, plus run behaviour. The shipped values are right for the standard Saturday / first-Sunday plan.", items: [
-  { k: "weekly", def: "auto", kind: "status", what: "How many weekly points are expected. <code>auto</code> = every weekly-weekday inside the look-back window (4 or 5 for 30 days). A number N = the last N of them, whatever the window. With <code>check-mode=counts</code>: <code>auto</code> = floor(window / 7) points (4 for 30 days) and N = N points in the window, on any weekday.",
+  { k: "weekly", def: "4", kind: "status", what: "How many weekly points are expected. <code>auto</code> = every weekly-weekday inside the look-back window (4 or 5 for 30 days). A number N = the last N of them, whatever the window. With <code>check-mode=counts</code>: <code>auto</code> = floor(window / 7) points (4 for 30 days) and N = N points in the window, on any weekday.",
     accepts: "<code>auto</code> or a whole number.", flag: "<code>--weekly auto|N</code>", tryk: "weekly",
     ex: "Run on Thu 19 Nov 2026, 30-day window: Saturdays 24 Oct, 31 Oct, 7 Nov and 14 Nov = 4 expected. <code>weekly=2</code> would expect only 7 Nov and 14 Nov." },
   { k: "weekly-window-days", def: "(empty)", kind: "status", what: "How far back the weekly check looks, in days. Empty = same as <code>weekly-retention-days</code> (30). Only used when <code>weekly=auto</code> (with <code>check-mode=counts</code> it is also the window the points are counted in).",
@@ -1262,7 +1262,7 @@ var RUN_EXAMPLES = [
    e: "Exit 0. <code>Exceptions file: ... (--exceptions)</code> and the entries." },
  { g: 8, t: "Send a test e-mail", w: "Checks the mail setup without scanning anything. The machine needs <code>mail</code>, <code>mailx</code> or <code>sendmail</code>.",
    cmd: ["./rds_backup_compliance_report.sh --alert-test --alert-email dba-team@example.com --alert-from rds-reports@example.com"], e: "Exit 0 and <code>E-mail sent to dba-team@example.com: [rds_backup_compliance] TEST e-mail from &lt;host&gt;</code>. With no mail command it only logs a warning." },
- { g: 8, t: "E-mail the summary after every run", w: "<code>--alert-on always</code> sends even when everything is compliant; the default <code>noncompliant</code> sends only for failures or AWS errors.",
+ { g: 8, t: "E-mail the summary after every run", w: "<code>--alert-on always</code> sends even when everything is compliant; <code>noncompliant</code> (the shipped default is now <code>always</code>) sends only for failures or AWS errors.",
    cmd: ["./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*' --alert-email dba-team@example.com,oncall@example.com --alert-on always"], e: "Exit 0 (mail never changes the exit code). The log shows <code>E-mail sent to ...: [rds_backup_compliance] COMPLIANT: 0 non-compliant of 1, 100% compliant</code>." },
  { g: 9, t: "Preview and change how long reports are kept", w: "<code>--dry-run</code> lists the old reports a run would delete; the second command keeps only 14 days for one run.",
    cmd: ["./rds_backup_compliance_report.sh --dry-run 2>&1 | grep keep-reports",
