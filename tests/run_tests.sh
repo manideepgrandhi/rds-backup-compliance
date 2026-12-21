@@ -51,6 +51,23 @@ bad() { FAIL=$((FAIL + 1)); printf '  FAIL %s\n' "$1"; }
 t() { local name="$1" exp="$2" scen="$3"; shift 3
       MOCK_SCENARIO="$scen" "$SCRIPT" --config "$BASECONF" "$@" >"$OUT/$name.out" 2>"$OUT/$name.err"; local rc=$?
       if [[ "$rc" == "$exp" ]]; then ok "$name (rc=$rc)"; else bad "$name: rc=$rc expected $exp"; tail -3 "$OUT/$name.err" | sed 's/^/       /'; fi; }
+# dec_mail NAME: writes $OUT/NAME.cap.dec = the captured message with every base64 part decoded (same text as the old 8bit body)
+dec_mail() { python3 - "$OUT/$1.cap.body" "$OUT/$1.cap.dec" <<'PYD'
+import email, sys
+from email import policy
+raw = open(sys.argv[1], "rb").read()
+m = email.message_from_bytes(raw, policy=policy.default)
+out = []
+for line in raw.decode("utf-8", "replace").splitlines(True):
+    out.append(line)
+parts = []
+for pt in m.walk():
+    if (pt.get("Content-Transfer-Encoding") or "").lower() == "base64" and not pt.is_multipart():
+        b = pt.get_payload(decode=True)
+        parts.append(b.decode(pt.get_content_charset() or "utf-8", "replace"))
+open(sys.argv[2], "w", encoding="utf-8").write("".join(out) + "\n" + "\n".join(parts))
+PYD
+}
 has()  { grep -qE -- "$3" "$OUT/$1.$2" && ok "$1 $2 has /$3/" || bad "$1 $2 lacks /$3/"; }
 hasnt(){ grep -qE -- "$3" "$OUT/$1.$2" && bad "$1 $2 unexpectedly has /$3/" || ok "$1 $2 lacks /$3/"; }
 chk()  { local d="$1"; shift; "$@" && ok "$d" || bad "$d"; }
@@ -964,7 +981,7 @@ has em_sm.cap body '^Content-Disposition: attachment; filename="backup_complianc
 has em_sm.cap body '^Content-Disposition: attachment; filename="backup_compliance_[0-9]{4}-[0-9]{2}-[0-9]{2}\.csv"$'
 hasnt em_sm.cap body 'filename="rds_backup_compliance_111111111111_'
 has em_sm.cap body '^NON-COMPLIANT servers \(3\):$'
-has em_sm.cap body 'background:#b3261e'
+dec_mail em_sm; has em_sm.cap dec 'background:#b3261e'
 hasnt em_sm.cap body 'Report files'
 hasnt em_sm.cap body 'is attached|Attachment \(sendmail'
 chk "disk HTML and CSV keep their full names" bash -c 'compgen -G "$0/rds_backup_compliance_111111111111_*.html" && compgen -G "$0/rds_backup_compliance_111111111111_*[0-9].csv"' "$EMO/s" >/dev/null
@@ -999,11 +1016,11 @@ has em_exc_list.cap body 'line 7: 111111111111 gone-db matched no server'
 chk "exc list sits above the NON-COMPLIANT table (text)" python3 -c "t=open('$OUT/em_exc_list.cap.body',encoding='utf-8').read(); a=t.find('Exception servers'); b=t.find('NON-COMPLIANT servers'); assert a>=0 and b>a, (a,b)"
 hasnt em_mailx.cap body 'Exception servers'
 em em_exc_html sendmail 0 fleet -P prod -A -F json --exceptions "$EX/ok.conf" "${A2[@]}"
-has em_exc_html.cap body 'Exception servers \(4\)'
-has em_exc_html.cap body '3 applied \(counted as compliant\); expiring soon or no longer needed: 2; expired: 1'
-has em_exc_html.cap body 'legacy-mysql until 2027-03-31, covers all backups, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
-has em_exc_html.cap body '&lt;b&gt;Old&lt;/b&gt; migration window'
-has em_exc_html.cap body 'line 7: 111111111111 gone-db matched no server'
+dec_mail em_exc_html; has em_exc_html.cap dec 'Exception servers \(4\)'
+has em_exc_html.cap dec '3 applied \(counted as compliant\); expiring soon or no longer needed: 2; expired: 1'
+has em_exc_html.cap dec 'legacy-mysql until 2027-03-31, covers all backups, actual NON-COMPLIANT: Decommission in Q1 \(CHG-1234\)'
+has em_exc_html.cap dec '&lt;b&gt;Old&lt;/b&gt; migration window'
+has em_exc_html.cap dec 'line 7: 111111111111 gone-db matched no server'
 chk "HTML part escapes <b> in the exception reason (text fallback may keep it)" python3 -c "
 from email import policy
 from email.parser import BytesParser
@@ -1018,7 +1035,7 @@ for part in msg.walk():
 assert html, 'no HTML part'
 assert '<b>Old</b>' not in html and '&lt;b&gt;Old&lt;/b&gt;' in html, html[html.find('Old')-40:html.find('Old')+40] if 'Old' in html else 'Old missing'
 "
-chk "exc list sits above the NON-COMPLIANT table (HTML)" python3 -c "t=open('$OUT/em_exc_html.cap.body',encoding='utf-8').read(); a=t.find('Exception servers'); b=t.find('NON-COMPLIANT servers'); assert a>=0 and b>a, (a,b)"
+chk "exc list sits above the NON-COMPLIANT table (HTML)" python3 -c "t=open('$OUT/em_exc_html.cap.dec',encoding='utf-8').read(); a=t.find('Exception servers'); b=t.find('NON-COMPLIANT servers'); assert a>=0 and b>a, (a,b)"
 em em_exc_always mailx 0 fleet -P prod -A -F json --exceptions "$EX/all.conf" "${A2[@]}" --alert-on always
 has em_exc_always.cap body '^Exception servers \('
 has em_exc_always.cap body '^No NON-COMPLIANT servers\.$'
@@ -1058,8 +1075,8 @@ chk "custom attach-prefix: disk names unchanged" bash -c 'compgen -G "$0/rds_bac
 
 # compliant + alert-on=always + sendmail: green banner, no failures table
 em em_ok_html sendmail 0 fleet -P nonprod -r ap-south-1 -i 'hr-*' -F json "${A2[@]}" --alert-on always
-has em_ok_html.cap body 'background:#137333'; has em_ok_html.cap body 'No NON-COMPLIANT servers\.'
-hasnt em_ok_html.cap body 'NON-COMPLIANT servers \('
+dec_mail em_ok_html; has em_ok_html.cap dec 'background:#137333'; has em_ok_html.cap dec 'No NON-COMPLIANT servers\.'
+hasnt em_ok_html.cap dec 'NON-COMPLIANT servers \('
 # two accounts (111111111111 / 222222222222): one mixed message, both attachments
 em em_two sendmail 0 fleet -P prod,nonprod -A -F html,csv -o "$EMO/two" "${A2[@]}" --replica-exempt-engines 'oracle-*,aurora-*'
 has em_two.cap body '^Subject: \[rds_backup_compliance\] NON-COMPLIANT: 4 non-compliant of 10'
@@ -1391,7 +1408,7 @@ dr tue '2026-12-15 12:00:00' due_rules 1
 rowt dr_tue dec11-noweekly-pg '.created == "2026-12-11 00:00 UTC" and .status == "NON-COMPLIANT" and .latest_weekly.st == "MISSED" and (.gaps | test("weekly 0/1 missing Sat 12 Dec"))'
 
 
-echo "== exceptions and DUE: an active exception covering weekly / monthly leaves that DUE slot out of the Due lists"
+echo "== exceptions and DUE: all-only rule - only an active exception covering all backups leaves a server out of the Due lists"
 # Sunday 06 Dec 2026 11:30 IST, tolerance 2: dueboth-pg latest weekly + monthly DUE, dueweekly-pg weekly DUE, duemonthly-pg monthly DUE
 DX="$OUT/due_exc"; mkdir -p "$DX"
 DX_FN="$(/bin/date -u -d '2026-12-06 06:00:00' +%s)"
@@ -1438,34 +1455,63 @@ chk "due exc all: text Due line 'Due: 2 (weekly 1, monthly 1)'" grep -qx 'Due: 2
 dx weekly "$DX/weekly.conf"
 jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception == "partial"' "$(dx_json weekly)" >/dev/null \
   && ok "due exc weekly: dueboth-pg exception partial (typed, other failures not covered)" || bad "due exc weekly: dueboth-pg exception partial"
-chk "due exc weekly: dueboth-pg Weekly row left out, Monthly row kept" test "$(dx_tbl weekly | sort | tr '\n' ' ')" == "dueboth-pg|Monthly duemonthly-pg|Monthly dueweekly-pg|Weekly "
-chk "due exc weekly: text Due line 'Due: 3 (weekly 1, monthly 2)'" grep -qx 'Due: 3 (weekly 1, monthly 2)' "$DX/weekly.plain"
+chk "due exc weekly: typed weekly exception -> dueboth-pg Weekly + Monthly rows still listed (all-only rule)" test "$(dx_tbl weekly | sort | tr '\n' ' ')" == "$(dx_tbl base | sort | tr '\n' ' ')"
+chk "due exc weekly: text Due line 'Due: 3 (weekly 2, monthly 2) (incl. 1 exception)'" grep -qx 'Due: 3 (weekly 2, monthly 2) (incl. 1 exception)' "$DX/weekly.plain"
 dx monthly "$DX/monthly.conf"
-chk "due exc monthly: dueboth-pg Monthly row left out, Weekly row kept" test "$(dx_tbl monthly | sort | tr '\n' ' ')" == "dueboth-pg|Weekly duemonthly-pg|Monthly dueweekly-pg|Weekly "
-chk "due exc monthly: text Due line 'Due: 3 (weekly 2, monthly 1)'" grep -qx 'Due: 3 (weekly 2, monthly 1)' "$DX/monthly.plain"
+chk "due exc monthly: typed monthly exception -> dueboth-pg Weekly + Monthly rows still listed (all-only rule)" test "$(dx_tbl monthly | sort | tr '\n' ' ')" == "$(dx_tbl base | sort | tr '\n' ' ')"
+chk "due exc monthly: text Due line 'Due: 3 (weekly 2, monthly 2) (incl. 1 exception)'" grep -qx 'Due: 3 (weekly 2, monthly 2) (incl. 1 exception)' "$DX/monthly.plain"
 dx wm "$DX/wm.conf"
-chk "due exc weekly,monthly: dueboth-pg left out of the DUE SERVERS table" test "$(dx_tbl wm | sort | tr '\n' ' ')" == "duemonthly-pg|Monthly dueweekly-pg|Weekly "
+chk "due exc weekly,monthly: typed combo exception -> dueboth-pg still listed in the DUE SERVERS table" test "$(dx_tbl wm | sort | tr '\n' ' ')" == "$(dx_tbl base | sort | tr '\n' ' ')"
+jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception == "yes" and .status == "COMPLIANT"' "$(dx_json wm)" >/dev/null \
+  && ok "due exc weekly,monthly: dueboth-pg still COMPLIANT (exception), NON-COMPLIANT status unchanged" || bad "due exc weekly,monthly: dueboth-pg still COMPLIANT (exception), NON-COMPLIANT status unchanged"
+chk "due exc weekly,monthly: dueboth-pg not in the e-mail NON-COMPLIANT servers table" bash -c "! python3 -c \"import sys; h=open(sys.argv[1]).read(); i=h.find('NON-COMPLIANT servers ('); sys.exit(0 if i>=0 and 'dueboth-pg' in h[i:] else 1)\" '$DX/wm.html'"
 dx daily "$DX/daily.conf"
 chk "due exc daily: daily-only exceptions keep every DUE row" test "$(dx_tbl daily | sort | tr '\n' ' ')" == "$(dx_tbl base | sort | tr '\n' ' ')"
-chk "due exc daily: text Due line unchanged" grep -qx 'Due: 3 (weekly 2, monthly 2)' "$DX/daily.plain"
+chk "due exc daily: text Due line 'Due: 3 (weekly 2, monthly 2) (incl. 2 exception)'" grep -qx 'Due: 3 (weekly 2, monthly 2) (incl. 2 exception)' "$DX/daily.plain"
 dx expired "$DX/expired.conf"
 jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception == "expired"' "$(dx_json expired)" >/dev/null \
   && ok "due exc expired: dueboth-pg exception expired" || bad "due exc expired: dueboth-pg exception expired"
 chk "due exc expired: expired exception keeps every DUE row" test "$(dx_tbl expired | sort | tr '\n' ' ')" == "$(dx_tbl base | sort | tr '\n' ' ')"
 chk "due exc expired: text Due line unchanged" grep -qx 'Due: 3 (weekly 2, monthly 2)' "$DX/expired.plain"
+# exception tag under the due backup in DUE SERVERS rows, and "incl. N exception" under the e-mail Due tile
+# dx_tags NAME: servers whose DUE SERVERS rows carry the purple exception tag
+dx_tags() { python3 - "$DX/$1.html" <<'PY'
+import re, sys, html
+h = open(sys.argv[1], encoding="utf-8").read()
+i = h.find("DUE SERVERS (")
+seg = h[i:] if i >= 0 else ""
+out = set()
+for tr in re.findall(r"<tr>(.*?)</tr>", seg, re.S)[1:]:
+    tds = re.findall(r"<td[^>]*>(.*?)</td>", tr, re.S)
+    if len(tds) >= 6 and 'border:1px solid #d9c8f5;">exception</span>' in tds[4] and "<br><span" in tds[4]:
+        out.add(html.unescape(re.sub(r"<[^>]+>", "", tds[1])).strip())
+print(" ".join(sorted(out)))
+PY
+}
+dx_incl() { grep -o 'color:#5b2d91;white-space:nowrap;">incl\. [0-9]* exception<' "$DX/$1.html" | sed 's/.*>\(incl\. [0-9]* exception\)</\1/' | head -1; }
+for n in base all expired; do
+  chk "due exc $n: no exception tag in DUE SERVERS, no 'incl. N exception' under the Due tile" test "$(dx_tags $n)|$(dx_incl $n)" == "|"
+done
+for n in weekly monthly wm; do
+  chk "due exc $n: dueboth-pg DUE SERVERS rows carry the exception tag" test "$(dx_tags $n)" == "dueboth-pg"
+  chk "due exc $n: Due tile shows 'incl. 1 exception'" test "$(dx_incl $n)" == "incl. 1 exception"
+done
+chk "due exc daily: daily-only typed exceptions tag dueboth-pg and dueweekly-pg" test "$(dx_tags daily)" == "dueboth-pg dueweekly-pg"
+chk "due exc daily: Due tile shows 'incl. 2 exception'" test "$(dx_incl daily)" == "incl. 2 exception"
+chk "due exc weekly: tag style matches the mock (purple badge under the due backup)" grep -q '<br><span style="display:inline-block;margin-top:3px;padding:0 6px;border-radius:3px;font-size:11px;font-weight:700;white-space:nowrap;background:#f5f0ff;color:#5b2d91;border:1px solid #d9c8f5;">exception</span>' "$DX/weekly.html"
 # HTML Issue filter Due (page data carries exception_types; the raw Latest weekly / monthly cells stay DUE)
-for n in base all weekly monthly daily expired; do
+for n in base all weekly monthly wm daily expired; do
   python3 "$HERE/page_data.py" "$(dx_html $n)" >"$DX/$n.page.json"
 done
 chk "due exc html: page data has exception_types for dueboth-pg (weekly only)" jq -e '.rows[] | select(.identifier == "dueboth-pg") | .exception_types == ["weekly"]' "$DX/weekly.page.json" >/dev/null
 if command -v node >/dev/null 2>&1 && [[ -x "${CHROME:-/usr/bin/google-chrome}" ]] && NODE_PATH="${NODE_PATH:-}" node -e 'require("puppeteer-core")' 2>/dev/null; then
-  for n in base all weekly monthly daily expired; do
+  for n in base all weekly monthly wm daily expired; do
     res="$(node "$HERE/browser_due_exc.js" "$(dx_html $n)" "$n" 2>&1)"; rc=$?
     if [[ $rc -eq 0 ]]; then ok "browser: due exc $n Issue filter Due $res"; else bad "browser: due exc $n Issue filter Due $res"; fi
   done
 else echo "  skip due-exc browser checks (node + puppeteer-core on NODE_PATH + Chrome not found)"; fi
 
-# alert-on-due trigger: a due-only e-mail (alert-on=noncompliant) is not sent when the only DUE server has an active exception covering that slot
+# alert-on-due trigger: a due-only e-mail (alert-on=noncompliant) is not sent only when the DUE server has an active exception covering all backups
 # dxo NAME CONF: Sunday 06 Dec 2026, due_rules servers, only dec11-noweekly-pg (COMPLIANT, latest weekly DUE), e-mail captured
 dxo() { local name="$1" conf="$2"; rm -f "$DX/$name.cap".*
        PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$DX/$name.cap" FAKE_NOW="$DX_FN" MOCK_NOW="$DX_FN" MOCK_SCENARIO=fleet MOCK_EXTRA=due_rules \
@@ -1477,12 +1523,31 @@ printf '111111111111 | dec11-noweekly-pg | daily | 2027-03-31 | daily only\n' >"
 printf '111111111111 | dec11-noweekly-pg | all | 2026-12-01 | expired\n' >"$DX/o_expired.conf"
 dxo none ""
 chk "due exc alert-on-due: no exception -> due-only e-mail sent with subject DUE ... 1 due" bash -c "grep -q 'E-mail: sending because servers are due' '$OUT/dxo_none.err' && grep -q '^Subject: \[rds_backup_compliance\] DUE: 0 non-compliant of 1, 100% compliant, 1 due' '$DX/none.cap.body'"
-for c in all weekly; do dxo "$c" "$DX/o_$c.conf"
-  chk "due exc alert-on-due: active $c exception covering weekly -> no due-only e-mail" bash -c "grep -q 'E-mail: not sent (alert-on=noncompliant and everything is compliant)' '$OUT/dxo_$c.err' && [[ ! -e '$DX/$c.cap.body' ]]"
+for c in all; do dxo "$c" "$DX/o_$c.conf"
+  chk "due exc alert-on-due: active all exception -> no due-only e-mail" bash -c "grep -q 'E-mail: not sent (alert-on=noncompliant and everything is compliant)' '$OUT/dxo_$c.err' && [[ ! -e '$DX/$c.cap.body' ]]"
 done
-for c in monthly daily expired; do dxo "$c" "$DX/o_$c.conf"
-  chk "due exc alert-on-due: $c exception does not cover weekly DUE -> due-only e-mail still sent" bash -c "grep -q 'E-mail: sending because servers are due' '$OUT/dxo_$c.err' && grep -q '^Subject: \[rds_backup_compliance\] DUE: 0 non-compliant of 1, 100% compliant, 1 due' '$DX/$c.cap.body'"
+for c in weekly monthly daily expired; do dxo "$c" "$DX/o_$c.conf"
+  chk "due exc alert-on-due: $c exception (typed or expired) -> due-only e-mail still sent" bash -c "grep -q 'E-mail: sending because servers are due' '$OUT/dxo_$c.err' && grep -q '^Subject: \[rds_backup_compliance\] DUE: 0 non-compliant of 1, 100% compliant, 1 due' '$DX/$c.cap.body'"
 done
+
+echo "== alert e-mail HTML part is base64 (long rows are never split by SMTP relays)"
+python3 "$HERE/check_alert_mime.py" b64 "$DX/wm.cap.body" && ok "base64: HTML part base64, lines <= 76, decodes to valid HTML without '< /tr>'" || bad "base64: HTML part base64, lines <= 76, decodes to valid HTML without '< /tr>'"
+python3 "$HERE/check_alert_mime.py" b64 "$OUT/em_sm.cap.body" && ok "base64: sendmail HTML part with attachments is base64" || bad "base64: sendmail HTML part with attachments is base64"
+python3 "$HERE/check_alert_mime.py" b64 "$OUT/em_test.cap.body" && ok "base64: --alert-test HTML part is base64" || bad "base64: --alert-test HTML part is base64"
+# a long exception reason makes one HTML line longer than 1200 chars (the case where an SMTP relay used to split </tr> into < /tr>)
+B64L="$OUT/b64long"; mkdir -p "$B64L"
+printf '111111111111 | dueboth-pg | weekly,monthly | 2027-03-31 | %s\n' "$(printf 'old monthly gap excused %.0s' {1..60})" >"$B64L/long.conf"
+PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$B64L/long.cap" FAKE_NOW="$DX_FN" MOCK_NOW="$DX_FN" MOCK_SCENARIO=fleet MOCK_EXTRA=due_exc \
+  t b64long 0 fleet -P prod -r us-east-1 -F json -o "$B64L/o" --tolerance-days 2 "${A2[@]}" --alert-on always --exceptions "$B64L/long.conf" >/dev/null
+python3 "$HERE/check_alert_mime.py" b64 "$B64L/long.cap.body" && ok "base64: long-row e-mail HTML part is base64, lines <= 76" || bad "base64: long-row e-mail HTML part is base64, lines <= 76"
+chk "base64: decoded long-row HTML e-mail has a line longer than 1200 chars, ends with </html>, no split '< /tr>'" python3 -c "
+import email
+from email import policy
+m = email.message_from_bytes(open('$B64L/long.cap.body','rb').read(), policy=policy.default)
+h = [p.get_content() for p in m.walk() if p.get_content_type() == 'text/html'][0]
+assert max(len(l) for l in h.splitlines()) > 1200, max(len(l) for l in h.splitlines())
+assert '< /tr>' not in h and h.rstrip().endswith('</html>') and 'exception</span>' in h
+"
 
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"

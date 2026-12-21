@@ -56,19 +56,25 @@ def footer:
   + (if $host != "" then " · \($host)" else "" end)
   + (if $when != "" then " · \($when)" else "" end);
 # Due lists and exceptions: a latest weekly / monthly slot that is DUE is left out of the Due lists (tile, breakdown,
-# DUE SERVERS table, due-only banner) when the server has an active exception (yes, or partial = a typed exception that
-# does not cover every failing backup) covering that backup type. Expired exceptions and exceptions for other backup
-# types (e.g. daily only) change nothing. The Latest weekly / monthly cells themselves stay as evaluated.
-def exc_active: (.exception // "no") | IN("yes", "partial");
-def due_excused($t): exc_active and (((.exception_types // ["daily","weekly","monthly","yearly"]) | index($t)) != null);
-def due_w_open: ((.latest_weekly.st // "") == "DUE") and (due_excused("weekly") | not);
-def due_m_open: ((.latest_monthly.st // "") == "DUE") and (due_excused("monthly") | not);
+# DUE SERVERS table, due-only banner) ONLY when the server has an active exception (yes) covering all backups
+# (scope all, or legacy backup / patch,backup). Exceptions are meant for older gaps, so a server with an active
+# typed exception (daily / weekly / monthly / yearly or a combo, yes or partial) still shows its current DUE, marked
+# with an "exception" tag. Expired exceptions change nothing. The Latest weekly / monthly cells stay as evaluated.
+def covers_all: if .exception_covers != null then .exception_covers == "all backups"
+  elif .exception_types == null then true
+  else ((.exception_types | unique | sort) == ["daily","monthly","weekly","yearly"]) end;
+def due_exempt: (.exception // "no") == "yes" and covers_all;
+def due_typed_exc: ((.exception // "no") | IN("yes", "partial")) and (covers_all | not);
+def due_w_open: ((.latest_weekly.st // "") == "DUE") and (due_exempt | not);
+def due_m_open: ((.latest_monthly.st // "") == "DUE") and (due_exempt | not);
 # Due tile: servers whose latest weekly or latest monthly slot is still open with no backup yet (DUE).
 # A server due for both is counted once; the breakdown counts weekly and monthly separately.
 def due_w: [.rows[]? | select(due_w_open)] | length;
 def due_m: [.rows[]? | select(due_m_open)] | length;
 def due_n: [.rows[]? | select(due_w_open or due_m_open)] | length;
 def due_break: "weekly \(due_w), monthly \(due_m)";
+# due servers that have an active typed exception (shown as "incl. N exception" under the Due tile)
+def due_exc_n: [.rows[]? | select((due_w_open or due_m_open) and due_typed_exc)] | length;
 def due_only:
   status_word == "COMPLIANT" and due_n > 0;
 def banner_word:
@@ -83,7 +89,7 @@ def counts_text:
   + "Compliant: \(.totals.compliant)\n"
   + "Non-compliant: \(.totals.non_compliant)\n"
   + "Not yet due: \(.totals.not_yet_due)\n"
-  + "Due: \(due_n) (\(due_break))\n"
+  + "Due: \(due_n) (\(due_break))\(if due_exc_n > 0 then " (incl. \(due_exc_n) exception)" else "" end)\n"
   + "Unknown: \(.totals.unknown)\n"
   + "Compliance: \(.totals.compliance.pct // 0)% (\(.totals.compliance.compliant) of \(.totals.compliance.of); not yet due not counted)"
   + (if (.totals.exceptions.applied // 0) > 0 then ", incl. \(.totals.exceptions.applied) exception(s)" else "" end);
@@ -206,6 +212,7 @@ def due_rows:
       | {account: ($r | lab), server: ($r.identifier // ""), region: ($r.region // ""), engine: ($r.engine // ""),
          due: "\($s.kind) (\(($s.d * SECONDS_PER_DAY | gmtime) as $g | "\(DOW_S[$g[6]]) \($g[2] | p2) \(MON_S[$g[1]])"))",
          deadline: ($doc | deadline($s.d)),
+         exc: ($r | due_typed_exc),
          ord: $s.d} ]
   | sort_by(.ord, .account, .server);
 def due_th($s):
@@ -226,7 +233,9 @@ def html_due_table:
         + due_td(.server; "font-weight:600;")
         + due_td(.region; "white-space:nowrap;")
         + due_td(.engine; "white-space:nowrap;")
-        + due_td(.due; "white-space:nowrap;")
+        + (if .exc then
+             "<td style=\"border:1px solid #f0d58c;padding:8px 10px;font-size:13px;line-height:1.4;vertical-align:top;white-space:nowrap;\">\(.due | dash | @html)<br><span style=\"display:inline-block;margin-top:3px;padding:0 6px;border-radius:3px;font-size:11px;font-weight:700;white-space:nowrap;background:#f5f0ff;color:#5b2d91;border:1px solid #d9c8f5;\">exception</span></td>"
+           else due_td(.due; "white-space:nowrap;") end)
         + due_td(.deadline; "white-space:nowrap;")
         + "</tr>"
       ) | join("\n"))
@@ -280,7 +289,7 @@ def html_body:
      + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Compliant</div><div style=\"font-size:18px;font-weight:700;color:\(col_green);\">\(.totals.compliant)</div></td>\n"
      + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Non-compliant</div><div style=\"font-size:18px;font-weight:700;color:\(col_red);\">\(.totals.non_compliant)</div></td>\n"
      + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Not yet due</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.not_yet_due)</div></td>\n"
-     + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Due</div><div style=\"font-size:18px;font-weight:700;\">\(due_n)</div><div style=\"font-size:11px;color:#667085;white-space:nowrap;\">\(due_break)</div></td>\n"
+     + "<td style=\"padding:8px 14px;vertical-align:top;border-right:1px solid #e4e7ec;\"><div style=\"font-size:11px;color:#667085;\">Due</div><div style=\"font-size:18px;font-weight:700;\">\(due_n)</div><div style=\"font-size:11px;color:#667085;white-space:nowrap;\">\(due_break)</div>\(if due_exc_n > 0 then "<div style=\"font-size:11px;color:#5b2d91;white-space:nowrap;\">incl. \(due_exc_n) exception</div>" else "" end)</td>\n"
      + "<td style=\"padding:8px 14px;vertical-align:top;\"><div style=\"font-size:11px;color:#667085;\">Unknown</div><div style=\"font-size:18px;font-weight:700;\">\(.totals.unknown)</div></td>\n"
      + "</tr></table>\n"
      + "<div style=\"font-size:12px;color:#667085;margin-top:8px;\">Compliance is \(.totals.compliance.pct // 0)% (\(.totals.compliance.compliant) of \(.totals.compliance.of)). Servers that are not yet due are not counted in the percentage."

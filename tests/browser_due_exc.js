@@ -1,11 +1,13 @@
-// Headless check: HTML Issue filter "Due" leaves out DUE slots covered by an active exception (yes / partial).
+// Headless check: HTML Issue filter "Due" leaves out only servers with an active exception covering all backups (all-only rule);
+// servers with an active typed exception (weekly, monthly, ...) still appear.
 // Usage: node browser_due_exc.js <report.html> <case>  -> prints the visible identifiers; exit 1 on failure.
 const p = require('puppeteer-core'); const path = require('path'); const fs = require('fs');
 const WANT = {
   base: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],
   all: ['duemonthly-pg', 'dueweekly-pg'],
-  weekly: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],   // monthly DUE of dueboth-pg not covered
-  monthly: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],  // weekly DUE of dueboth-pg not covered
+  weekly: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],   // typed exception: still listed
+  monthly: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],  // typed exception: still listed
+  wm: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],       // typed weekly,monthly exception: still listed
   daily: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],
   expired: ['dueboth-pg', 'duemonthly-pg', 'dueweekly-pg'],
 };

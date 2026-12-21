@@ -697,8 +697,9 @@ send_email() {
         fi
         printf -- '--%s\nContent-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n' "$alt"
         cat -- "$text"
-        printf -- '\n--%s\nContent-Type: text/html; charset=UTF-8\nContent-Transfer-Encoding: 8bit\n\n' "$alt"
-        cat -- "$html"
+        # base64 (like the attachments): SMTP relays wrap lines over ~998 bytes and can split </tr> into < /tr>
+        printf -- '\n--%s\nContent-Type: text/html; charset=UTF-8\nContent-Transfer-Encoding: base64\n\n' "$alt"
+        base64 <"$html"
         printf -- '\n--%s--\n' "$alt"
         if (( ${#atts[@]} )); then
             local a; for a in "${atts[@]}"; do mime_attach "$mixed" "$a"; done
@@ -747,11 +748,14 @@ send_alerts() {
     else
         sum="$(render json "$WORK/data.json" | jqv -c --argjson aws_fails "$AWS_FAILS" '
             ([.regions[]? | select(.status == "error")] | length) as $re | ([.rows[] | select(.status == "UNKNOWN")] | length) as $un
-            # due: same rule as the email Due lists: a DUE weekly / monthly slot covered by an active exception (yes / partial) is not counted
+            # due: same all-only rule as the email Due lists: a server is left out only when it has an active exception (yes)
+            # covering all backups (scope all / legacy backup); active typed exceptions (weekly, monthly, ...) still count as due
             | ([.rows[]?
-               | (((.exception // "no") | IN("yes", "partial")) and (((.exception_types // ["daily","weekly","monthly","yearly"]) | index("weekly")) != null)) as $xw
-               | (((.exception // "no") | IN("yes", "partial")) and (((.exception_types // ["daily","weekly","monthly","yearly"]) | index("monthly")) != null)) as $xm
-               | select((((.latest_weekly.st // "") == "DUE") and ($xw | not)) or (((.latest_monthly.st // "") == "DUE") and ($xm | not)))]
+               | (.exception == "yes" and (if .exception_covers != null then .exception_covers == "all backups"
+                                           elif .exception_types == null then true
+                                           else ((.exception_types | index("daily")) != null and (.exception_types | index("weekly")) != null
+                                                 and (.exception_types | index("monthly")) != null and (.exception_types | index("yearly")) != null) end)) as $xa
+               | select(($xa | not) and (((.latest_weekly.st // "") == "DUE") or ((.latest_monthly.st // "") == "DUE")))]
               | length) as $due
             | {t: .totals, nc: .totals.non_compliant, err: ($re + $un), re: $re, un: $un, due: $due}')" || { log_warn "E-mail: building the summary failed"; return 0; }
         if [[ "$ALERT_ON" == noncompliant && "$(jqv -r '.nc + .err' <<<"$sum")" == 0 ]]; then

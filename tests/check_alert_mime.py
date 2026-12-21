@@ -151,6 +151,25 @@ def check_escape(jq_file: Path) -> None:
         raise SystemExit("expected escaped exception reason / unmatched identifier not found")
     print("escape ok")
 
+def check_b64(msg_path: Path) -> None:
+    """The HTML body part is base64 (lines <= 76 chars) and decodes to HTML without a split '< /tr>'."""
+    msg = load(msg_path)
+    html = [p for p in msg.walk() if p.get_content_type() == "text/html" and not p.get_filename()]
+    if len(html) != 1:
+        raise SystemExit(f"expected one HTML body part, got {len(html)}")
+    h = html[0]
+    if (h.get("Content-Transfer-Encoding") or "").lower() != "base64":
+        raise SystemExit(f"HTML part encoding is {h.get('Content-Transfer-Encoding')}, expected base64")
+    payload = h.get_payload()
+    lines = [l for l in payload.splitlines() if l.strip()]
+    too_long = [l for l in lines if len(l) > 76]
+    if too_long:
+        raise SystemExit(f"base64 line longer than 76 chars: {len(too_long)}")
+    body = h.get_payload(decode=True).decode("utf-8")
+    if "< /tr>" in body or "</html>" not in body or "<table" not in body:
+        raise SystemExit("decoded HTML body is not valid HTML")
+    print(f"b64 ok ({len(lines)} lines, max {max(len(l) for l in lines)} chars, longest decoded line {max(len(l) for l in body.splitlines())})")
+
 
 def main() -> int:
     ap = argparse.ArgumentParser()
@@ -162,10 +181,15 @@ def main() -> int:
     m.add_argument("--nc", type=int, default=3)
     e = sub.add_parser("escape")
     e.add_argument("jqfile")
+    b = sub.add_parser("b64")
+    b.add_argument("message")
     pt = sub.add_parser("part")
     pt.add_argument("message")
     pt.add_argument("kind", choices=["text", "html"])
     args = ap.parse_args()
+    if args.cmd == "b64":
+        check_b64(Path(args.message))
+        return 0
     if args.cmd == "part":
         msg = load(Path(args.message))
         want = "text/plain" if args.kind == "text" else "text/html"
