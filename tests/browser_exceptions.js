@@ -61,7 +61,7 @@ const sleep = ms => new Promise(x => setTimeout(x, ms));
   await g.click('#f-csv'); await sleep(60); await g.click('#cp [data-a=go]'); await sleep(300);
   const csv = await g.evaluate(() => window.__csv[window.__csv.length - 1] || '');
   const lines = csv.replace(/^\uFEFF/, '').trim().split(/\r?\n/);
-  ok(/"exception","exception_reason","exception_expires","exception_flag","actual_status"$/.test(lines[0]), 'CSV header has exception columns');
+  ok(/"exception","exception_reason","exception_start_date","exception_expires","exception_flag","actual_status"$/.test(lines[0]), 'CSV header has exception columns');
   ok(lines.length === 4 && lines.slice(1).every(l => /COMPLIANT \(EXCEPTION\)/.test(l)), 'CSV export follows the filter: 3 exception rows (' + (lines.length - 1) + ')');
   if (shots) { await sel('f-exc', ''); await g.screenshot({path: path.join(shots, 'exceptions_all.png'), fullPage: true});
     await g.hover('.card[data-k="compliant"]'); await sleep(100); await g.screenshot({path: path.join(shots, 'exceptions_pop.png')}); }

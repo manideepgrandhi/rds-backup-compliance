@@ -162,6 +162,12 @@ def evaluate:
   . as $r
   | ($now | day) as $today
   | (if $r.created_epoch == null then -1 else ($r.created_epoch | day) end) as $cday
+  # exception start_date (._xf: backup types whose misses before start_date are excused -> start day number).
+  # A covered type is evaluated as if the server only owed backups from start_date on: scheduled days on or after
+  # start_date count, like days after the creation day. $cd_<type> = the creation day, raised to start_date - 1.
+  | ($r._xf // {}) as $xf
+  | def cdf($k): if $xf[$k] == null then $cday else ([$cday, $xf[$k] - 1] | max) end;
+  cdf("daily") as $cd_daily | cdf("weekly") as $cd_weekly | cdf("monthly") as $cd_monthly
   | (($now - ($r.created_epoch // $now)) / SECONDS_PER_DAY) as $age
   | $cfg.tolerance_days as $tol
   # automated backups (daily) and live, unexpired AWS Backup points with their class and retention (weekly / monthly / yearly)
@@ -173,7 +179,7 @@ def evaluate:
   # (tolerance 0), retention >= daily and the newest backup <= daily_max_age_h. Any gap = FAIL; too young or none yet = DUE.
   | (if role_exempt($r) then {st: "N/A", have: null, need: null, gap: "", missing: []}
      elif $r.snap_ok == false then {st: "UNKNOWN", have: null, need: $cfg.daily, gap: "snapshots unreadable", missing: []}
-     else sched([ range(0; $cfg.daily + SPARE_SLOTS) | $today - . ]; [ $auto[].created_epoch ]; 0; $cfg.daily; null; $cday)
+     else sched([ range(0; $cfg.daily + SPARE_SLOTS) | $today - . ]; [ $auto[].created_epoch ]; 0; $cfg.daily; null; $cd_daily)
           # counts mode: the same count of days with an automated backup (this check never used tolerance-days), but no dates are listed
           | (if counts then . + {missing: []} else . end) as $s
        | (if $last_auto == null then null else (($now - $last_auto) / SECONDS_PER_HOUR | r1) end) as $h
@@ -181,7 +187,7 @@ def evaluate:
            (if $h == null then (if $age * HOURS_PER_DAY > $cfg.daily_max_age_h then "daily: no automated backup" else empty end)
             elif $h > $cfg.daily_max_age_h then "daily: last automated \($h)h ago" else empty end),
            (if stx($s) == "FAIL" then (if counts then "daily \($s.have)/\($s.need)" + ctail("daily") else "daily \($s.have)/\($s.need) missing \([ $s.missing[] | dshort ] | join(", "))" end) else empty end) ] as $g
-       | $s + {last_h: $h, gap: ($g | join("; ")), full_d: (if $s.need < $s.target then ($cday + $s.target) else null end),
+       | $s + {last_h: $h, gap: ($g | join("; ")), full_d: (if $s.need < $s.target then ($cd_daily + $s.target) else null end),
                st: (if ($g | length) > 0 then "FAIL" elif stx($s) == "DUE" or $h == null then "DUE" else "OK" end)} end) as $daily
   # weekly / monthly anchors: $lastw = the latest scheduled weekday on or before today; $mi = this month index
   | $cfg.weekly_weekday as $wd | $cfg.monthly_weekday as $md
@@ -206,29 +212,36 @@ def evaluate:
             # counts: weekly-class points created in the last weekly-window-days UTC days (target = weekly, or floor(window / 7) for auto);
             # expected now = whole weeks since the resource was created (closed days only), at most the target
             (if $wn == null then ($cfg.weekly_window_days / DAYS_PER_WEEK | floor) else $wn end) as $wt
-            | ccount([ $wp[] | select(day >= $wstart) ] | length; ([ $wt, ((($today - 1 - $cday) / DAYS_PER_WEEK) | floor | [., 0] | max) ] | min); $wt)
-          else sched([ range(0; ($wn // ($cfg.weekly_window_days / DAYS_PER_WEEK | floor)) + SPARE_SLOTS + 1) | $lastw - DAYS_PER_WEEK * . ]; $wp; $tol; $wn; $today - $cfg.weekly_window_days; $cday) end) as $w
+            | ([ $wstart, (if $xf.weekly == null then $wstart else $xf.weekly end) ] | max) as $wstart_x
+            | ccount([ $wp[] | select(day >= $wstart_x) ] | length; ([ $wt, ((($today - 1 - $cd_weekly) / DAYS_PER_WEEK) | floor | [., 0] | max) ] | min); $wt)
+          else sched([ range(0; ($wn // ($cfg.weekly_window_days / DAYS_PER_WEEK | floor)) + SPARE_SLOTS + 1) | $lastw - DAYS_PER_WEEK * . ]; $wp; $tol; $wn; $today - $cfg.weekly_window_days; $cd_weekly) end) as $w
        | (if counts then
             # counts: monthly-class points created in the last N months (+ MONTHLY_SLACK_DAYS), catch-ups count; expected now = whole months since the
             # month the resource was created, not counting the current one, at most N
             (if $r.created_epoch == null then null else ($r.created_epoch | gmtime | .[0] * MONTHS_PER_YEAR + .[1]) end) as $cmi
-            | ccount([ $mp[] | select(day >= $mstart) ] | length; ([ $cfg.monthly, (if $cmi == null then $cfg.monthly else [($mi - $cmi - 1), 0] | max end) ] | min); $cfg.monthly)
-          else sched([ range(0; $cfg.monthly + SPARE_SLOTS) | firstdow($mi - .; $md) ]; $mp; $tol; $cfg.monthly; null; $cday) end) as $m
+            # start_date: months whose monthly day is on or after start_date, before the current month
+            | (if $xf.monthly == null then (if $cmi == null then $cfg.monthly else [($mi - $cmi - 1), 0] | max end)
+               else [ range($mi - $cfg.monthly - 1; $mi) | firstdow(.; $md) | select(. >= $xf.monthly and . > $cday and ((dgm | .[0] * MONTHS_PER_YEAR + .[1]) < $mi)) ] | length end) as $mneed_x
+            | ([ $mstart, (if $xf.monthly == null then $mstart else $xf.monthly end) ] | max) as $mstart_x
+            | ccount([ $mp[] | select(day >= $mstart_x) ] | length; ([ $cfg.monthly, $mneed_x ] | min); $cfg.monthly)
+          else sched([ range(0; $cfg.monthly + SPARE_SLOTS) | firstdow($mi - .; $md) ]; $mp; $tol; $cfg.monthly; null; $cd_monthly) end) as $m
        | {weekly: ($w + {st: stx($w), dfmt: "week",
                          full_d: (if $w.need < $w.target then
-                                     (if counts then $cday + DAYS_PER_WEEK * $w.target + 1
-                                      elif $wn == null then $cday + $cfg.weekly_window_days
-                                      else (($cday + 1) as $f | $f + (($wd - ($f | dow) + DAYS_PER_WEEK) % DAYS_PER_WEEK) + DAYS_PER_WEEK * ($wn - 1)) end) else null end)}),
+                                     (if counts then $cd_weekly + DAYS_PER_WEEK * $w.target + 1
+                                      elif $wn == null then $cd_weekly + $cfg.weekly_window_days
+                                      else (($cd_weekly + 1) as $f | $f + (($wd - ($f | dow) + DAYS_PER_WEEK) % DAYS_PER_WEEK) + DAYS_PER_WEEK * ($wn - 1)) end) else null end)}),
           monthly: ($m + {st: stx($m), dfmt: "month",
                           full_d: (if $m.need < $m.target then
-                                      (if counts then mfirst((if $r.created_epoch == null then $mi else ($r.created_epoch | gmtime | .[0] * MONTHS_PER_YEAR + .[1]) end) + $cfg.monthly + 1)
-                                       else ([ range(0; $cfg.monthly + MONTHS_AHEAD) | firstdow(($cday | dgm | .[0] * MONTHS_PER_YEAR + .[1]) + .; $md) | select(. > $cday) ][$cfg.monthly - 1]) end)
+                                      (if counts then mfirst((if $xf.monthly != null then ([$cd_monthly + 1, 0] | max | dgm | .[0] * MONTHS_PER_YEAR + .[1]) elif $r.created_epoch == null then $mi else ($r.created_epoch | gmtime | .[0] * MONTHS_PER_YEAR + .[1]) end) + $cfg.monthly + 1)
+                                       else ([ range(0; $cfg.monthly + MONTHS_AHEAD) | firstdow(($cd_monthly | dgm | .[0] * MONTHS_PER_YEAR + .[1]) + .; $md) | select(. > $cd_monthly) ][$cfg.monthly - 1]) end)
                                     else null end)}),
           # yearly: distinct calendar years with a yearly-class point; DUE while the resource is younger than N years
           yearly: (if $cfg.yearly > 0 then
-                     ([ $rps[] | select(.class == "yearly") | .created_epoch | year ] | unique | length) as $y
-                     | {have: $y, need: $cfg.yearly, target: $cfg.yearly, missing: [],
-                        st: (if $y >= $cfg.yearly then "OK" elif $age < $cfg.yearly * DAYS_PER_YEAR then "DUE" else "FAIL" end)}
+                     ([ $rps[] | select(.class == "yearly" and ($xf.yearly == null or (.created_epoch | day) >= $xf.yearly)) | .created_epoch | year ] | unique | length) as $y
+                     # start_date: only the years from the start_date year on are owed (at most yearly)
+                     | (if $xf.yearly == null then $cfg.yearly else ([$cfg.yearly, ($today | year) - ($xf.yearly | year) + 1] | min) end) as $yneed
+                     | {have: $y, need: $yneed, target: $cfg.yearly, missing: [],
+                        st: (if $y >= $yneed then "OK" elif ($xf.yearly != null and $yneed < $cfg.yearly) or $age < $cfg.yearly * DAYS_PER_YEAR then "DUE" else "FAIL" end)}
                    else {st: "OFF"} end)} end) as $wmy
   # fin: add the date the full schedule will be due (full_on, shown as NOT YET DUE until) when need < target
   | def fin: if .full_d != null then . + {full_on: (.full_d | dlong), full_on_iso: (.full_d | dwk)} else . end;
@@ -236,12 +249,12 @@ def evaluate:
   # latest weekly / latest monthly: latest expected scheduled day (weekday / first-<day>), even in counts mode.
   # N/A and UNKNOWN follow the weekly/monthly check; these results never go into $sts (Status is unchanged).
   # next weekly / monthly scheduled day after the creation day: the first one this server owes (shown when NOT YET DUE)
-  | (($cday + 1) as $f | $f + (($wd - ($f | dow) + DAYS_PER_WEEK) % DAYS_PER_WEEK)) as $wnext
-  | ([ range(0; 3) | firstdow(($cday | dgm | .[0] * MONTHS_PER_YEAR + .[1]) + .; $md) | select(. > $cday) ] | first) as $mnext
+  | (($cd_weekly + 1) as $f | $f + (($wd - ($f | dow) + DAYS_PER_WEEK) % DAYS_PER_WEEK)) as $wnext
+  | ([ range(0; 3) | firstdow(($cd_monthly | dgm | .[0] * MONTHS_PER_YEAR + .[1]) + .; $md) | select(. > $cd_monthly) ] | first) as $mnext
   | (if $wmy.weekly.st == "N/A" then last_na elif $wmy.weekly.st == "UNKNOWN" then last_unk
-     else last_check($wp; $lastw; $tol; $cday; $wnext) | . + {text: last_txt(.)} end) as $lw
+     else last_check($wp; $lastw; $tol; $cd_weekly; $wnext) | . + {text: last_txt(.)} end) as $lw
   | (if $wmy.monthly.st == "N/A" then last_na elif $wmy.monthly.st == "UNKNOWN" then last_unk
-     else last_check($mp; last_due($mi; $md; $today); $tol; $cday; $mnext) | . + {text: last_txt(.)} end) as $lm
+     else last_check($mp; last_due($mi; $md; $today); $tol; $cd_monthly; $mnext) | . + {text: last_txt(.)} end) as $lm
   # mtxt(schedule; result): missing days as text (months for monthly, "Sat 24 Oct" for the others)
   | def mtxt($k; $c): if $k == "monthly" then [ $c.missing[] | mlabel ] else [ $c.missing[] | dshort ] end | join(", ");
   ([ ($daily | select(.st == "FAIL") | .gap),
@@ -402,24 +415,50 @@ def exc_covers($e): if ($e.backup_types // null) == null then "all backups"
   else (["daily","weekly","monthly","yearly"] | map(select(. as $t | $e.backup_types | index($t))) | join(" + ")) + " only" end;
 # exc_bad: the backup types that fail on this row (daily / weekly / monthly / yearly with st FAIL).
 def exc_bad: . as $r | ["daily","weekly","monthly","yearly"] | map(select(($r[.].st // "") == "FAIL"));
-def exc_apply:   # backup scope; status becomes COMPLIANT so every count, %, --fail-on-noncompliant and CSV include it
+# exc_start_day(entry): the start_date of an entry as a UTC day number, or null when the entry has none.
+def exc_start_day($e): if ($e.start_date // null) == null then null else ($e.start_date + "T00:00:00Z" | fromdateiso8601) / SECONDS_PER_DAY | floor end;
+# exc_apply($res): add the exception columns to a row ($res = the resource the row was evaluated from); an active
+# exception (yes) sets status COMPLIANT and the evaluated status is kept in actual_status. Expired entries change
+# nothing (evaluated normally).
+# start_date: an active entry with a start_date excuses only misses before start_date for the covered types. The row is
+# evaluated again with those types counted from start_date on; actual_status stays the un-excused evaluation.
+# If that re-evaluation fails (a covered backup missed on or after start_date, or another type failing), the exception
+# is "partial" and the row keeps the re-evaluated status (NON-COMPLIANT); UNKNOWN is never excused.
+def exc_apply($res):
   . as $row | exc_find("backup"; .account_id; .identifier) as $e
   | exc_eval($e; .status == "COMPLIANT") as $v
-  | . + $v + {actual_status: .status}
+  | . + $v + {actual_status: .status, exception_start_date: (if $e == null then "" else ($e.start_date // "") end)}
   | if $e == null then .
     else . + {exception_covers: exc_covers($e),
               # backup types the exception covers (all four when no type is named); used by the Due lists (only an active exception covering all backups leaves a server out of Due)
               exception_types: (if ($e.backup_types // null) == null then ["daily","weekly","monthly","yearly"] else $e.backup_types end)}
-    # typed exception: excused only when every failing backup type is covered (UNKNOWN or other failures are not excused)
-    | if $v.exception == "yes" and ($e.backup_types // null) != null and (.actual_status | IN("NON-COMPLIANT", "UNKNOWN"))
-         and ((exc_bad | length) == 0 or ([exc_bad[] | . as $t | $e.backup_types | index($t)] | any(. == null)))
-      then .exception = "partial" else . end
-    | if .exception == "yes" then .status = "COMPLIANT" else . end
+    | if $v.exception == "yes" and ($e.start_date // null) != null then
+        exc_start_day($e) as $sd
+        | ($e.backup_types // ["daily","weekly","monthly","yearly"]) as $cov
+        | . as $row2
+        | (($res + {_xf: ([$cov[] | {(.): $sd}] | add)}) | evaluate) as $x
+        | $row2 + {daily: $x.daily, weekly: $x.weekly, monthly: $x.monthly, yearly: $x.yearly, latest_weekly: $x.latest_weekly,
+               latest_monthly: $x.latest_monthly, gaps: $x.gaps, not_yet_due: $x.not_yet_due, recovery_points: $x.recovery_points}
+        | if ($x.status | IN("NON-COMPLIANT", "UNKNOWN")) then . + {exception: "partial", status: $x.status}
+          else . + {status: "COMPLIANT"} end
+      else
+        # typed exception: excused only when every failing backup type is covered (UNKNOWN or other failures are not excused)
+        (if $v.exception == "yes" and ($e.backup_types // null) != null and (.actual_status | IN("NON-COMPLIANT", "UNKNOWN"))
+            and ((exc_bad | length) == 0 or ([exc_bad[] | . as $t | $e.backup_types | index($t)] | any(. == null)))
+         then .exception = "partial" else . end)
+        | (if .exception == "yes" then .status = "COMPLIANT" else . end)
+      end
     end;
+# exc_since: " (before YYYY-MM-DD)" when the exception has a start_date (only misses before it are excused), else "".
+def exc_since: if (.exception_start_date // "") != "" then " (before \(.exception_start_date))" else "" end;
+# exc_notx: the NOT EXCUSED text of a partial exception: a missed backup on or after start_date, else a failing backup
+# type the exception does not cover.
+def exc_notx: . as $xr | if (.exception_start_date // "") != "" and ((exc_bad | length) == 0 or ([exc_bad[] | . as $t | ($xr.exception_types // []) | index($t)] | all(. != null)))
+  then "NOT EXCUSED (missed backup after \(.exception_start_date))" else "NOT EXCUSED (failing backup not covered)" end;
 # exc_label: status text for the CSV / text: "COMPLIANT (EXCEPTION)" for an applied exception.
 def exc_label: if .exception == "yes" then "COMPLIANT (EXCEPTION)" else .status end;
 # exc_cols: extra CSV columns when exceptions are on (none otherwise, so the CSV is unchanged without a file).
-def exc_cols: if exc_on then ["exception","exception_reason","exception_expires","exception_flag","actual_status"] else [] end;
+def exc_cols: if exc_on then ["exception","exception_reason","exception_start_date","exception_expires","exception_flag","actual_status"] else [] end;
 # yon: the yearly check is on. ycols(cols): cols only when it is.
 def yon: $cfg.yearly > 0;
 def ycols($a): if yon then $a else [] end;
@@ -470,7 +509,7 @@ def csvcell:
 # csvrow: values -> one CSV line (script --format csv and the HTML export use this).
 def csvrow: map(csvcell) | @csv;
 # rows: evaluate every resource, add the account name, apply exceptions, sort (account, global cluster group, region, id).
-def rows: anmap as $an | [ .resources[] | evaluate | . + {account_name: ($an[.account_id] // "")} | if exc_on then exc_apply else . end ]
+def rows: anmap as $an | [ .resources[] | . as $res | evaluate | . + {account_name: ($an[.account_id] // "")} | if exc_on then exc_apply($res) else . end ]
   | sort_by(
       .account_id,
       (if (.global_cluster // "") != "" and .global_cluster != "unknown" then .global_cluster else .identifier end),
@@ -665,8 +704,8 @@ def pack:
       (if $t.exceptions then "", "Exceptions: \($t.exceptions.applied) applied (counted as compliant)"
           + (if $t.exceptions.attention > 0 then "; expiring soon or no longer needed: \($t.exceptions.attention)" else "" end)
           + (if $t.exceptions.expired > 0 then "; expired: \($t.exceptions.expired)" else "" end),
-         ($R[] | select(.exception != "no") | "  \(.account_id) \(.identifier) until \(.exception_expires), \(if .exception_covers then "covers \(.exception_covers), " else "" end)actual \(.actual_status)"
-            + (if .exception == "partial" then ", NOT EXCUSED (failing backup not covered)" else "" end)
+         ($R[] | select(.exception != "no") | "  \(.account_id) \(.identifier) until \(.exception_expires), \(if .exception_covers then "covers \(.exception_covers)\(exc_since), " else "" end)actual \(.actual_status)"
+            + (if .exception == "partial" then ", \(exc_notx)" else "" end)
             + (if .exception == "expired" then ", EXPIRED (evaluated normally)" elif .exception_flag != "" then " [\(.exception_flag)]" else "" end) + ": \(.exception_reason)"),
          ($t.exceptions.unmatched[] | "  line \(.line): \(.account) \(.identifier) matched no server") else empty end),
       (if any($D.regions[]; .status == "error") then "", "Region errors:", ($D.regions[] | select(.status == "error") | "  \(.account) \(.region): \(.errors | join("; "))") else empty end)

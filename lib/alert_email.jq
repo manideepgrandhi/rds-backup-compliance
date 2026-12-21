@@ -115,8 +115,13 @@ def exc_flag:
   if .exception == "expired" then ", EXPIRED (evaluated normally)"
   elif (.exception_flag // "") != "" then " [\(.exception_flag)]"
   else "" end;
-def exc_cov: if .exception_covers then "covers \(.exception_covers), " else "" end;
-def exc_part: if .exception == "partial" then ", NOT EXCUSED (failing backup not covered)" else "" end;
+def exc_cov: if .exception_covers then "covers \(.exception_covers)\(if (.exception_start_date // "") != "" then " (before \(.exception_start_date))" else "" end), " else "" end;
+# exc_notx: NOT EXCUSED text of a partial exception. With a start_date, when every failing backup type is covered by the
+# exception, the failure is a covered backup missed on or after start_date; otherwise a failing type is not covered.
+def exc_bad_types: . as $r | ["daily","weekly","monthly","yearly"] | map(select((($r[.] // {}).st // "") == "FAIL"));
+def exc_notx: . as $xr | if (.exception_start_date // "") != "" and ((exc_bad_types | length) == 0 or ([exc_bad_types[] | . as $t | ($xr.exception_types // []) | index($t)] | all(. != null)))
+  then "NOT EXCUSED (missed backup after \(.exception_start_date))" else "NOT EXCUSED (failing backup not covered)" end;
+def exc_part: if .exception == "partial" then ", \(exc_notx)" else "" end;
 def exc_line:
   "\(lab) \(.identifier) until \(.exception_expires), \(exc_cov)actual \(.actual_status)\(exc_part)\(exc_flag): \(.exception_reason)";
 def exc_counts_line:
@@ -144,7 +149,7 @@ def html_exc_flag:
   elif (.exception_flag // "") != "" then " " + exc_badge("#fff3c4"; "#7a5200"; "#f0d58c"; "[\(.exception_flag)]")
   else "" end;
 def html_exc_line:
-  "<b style=\"color:#5b2d91;\">\("\(lab) \(.identifier)" | @html)</b> until \(.exception_expires), \(exc_cov | @html)actual \(.actual_status | @html)\(if .exception == "partial" then ", " + exc_badge("#fdecea"; "#b3261e"; "#f5c2bd"; "NOT EXCUSED (failing backup not covered)") else "" end)\(html_exc_flag): \(.exception_reason | @html)";
+  "<b style=\"color:#5b2d91;\">\("\(lab) \(.identifier)" | @html)</b> until \(.exception_expires), \(exc_cov | @html)actual \(.actual_status | @html)\(if .exception == "partial" then ", " + exc_badge("#fdecea"; "#b3261e"; "#f5c2bd"; exc_notx) else "" end)\(html_exc_flag): \(.exception_reason | @html)";
 def html_exc:
   if exc_on | not then "" else
     exc_items as $xs

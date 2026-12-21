@@ -594,7 +594,7 @@ jqt exc_on '.rows[] | select(.identifier == "shop-dr-mysql") | .exception == "ex
 jqt exc_on '.rows[] | select(.identifier == "billing-aurora-mysql") | .exception == "no" and .status == "NON-COMPLIANT"' "$EJ"
 jqt exc_on '.rows[] | select(.identifier == "reports-pg") | .exception_reason == "Vendor app freeze | ticket A|B" and .exception_expires == "2026-10-03"' "$EJ"
 jqt exc_on '.totals.exceptions | .entries == 5 and .applied == 3 and .attention == 2 and .expiring_soon == 1 and .no_longer_needed == 1 and .expired == 1 and .unmatched == [{line: 7, account: "111111111111", identifier: "gone-db"}]' "$EJ"
-chk "exc: other rows unchanged vs no-file run" bash -c "diff <(jq -S '[.rows[] | select(.exception == \"no\") | del(.exception, .exception_reason, .exception_expires, .exception_flag, .actual_status)]' '$EJ') <(jq -S '[.rows[] | select(.identifier | IN(\"legacy-mysql\",\"orders-aurora-pg15\",\"reports-pg\",\"shop-dr-mysql\") | not)]' '$BJ')"
+chk "exc: other rows unchanged vs no-file run" bash -c "diff <(jq -S '[.rows[] | select(.exception == \"no\") | del(.exception, .exception_reason, .exception_start_date, .exception_expires, .exception_flag, .actual_status)]' '$EJ') <(jq -S '[.rows[] | select(.identifier | IN(\"legacy-mysql\",\"orders-aurora-pg15\",\"reports-pg\",\"shop-dr-mysql\") | not)]' '$BJ')"
 has exc_on err 'ok\.conf:7 \(111111111111 gone-db\) matched no server'
 has exc_on err 'shop-dr-mysql expired on 2026-10-02'
 has exc_on err 'Exceptions \(backup\): 3 applied \(counted as COMPLIANT\), 2 expiring soon or no longer needed, 1 expired, 1 unmatched'
@@ -602,10 +602,10 @@ has exc_on err 'non-compliant: 2$'
 t exc_files 0 fleet -P prod -A -F csv,html,txt --exceptions "$EX/ok.conf" -o "$EX/on" --full-csv
 EC="$(ls "$EX"/on/rds_backup_compliance_*[0-9].csv)"
 t exc_short 0 fleet -P prod -A -F csv --exceptions "$EX/ok.conf"
-chk "exc csv (default short): ends with the 5 exception columns" bash -c "head -1 '$OUT/exc_short.out' | grep -q ',\"warnings\",\"exception\",\"exception_reason\",\"exception_expires\",\"exception_flag\",\"actual_status\"\$'"
-chk "exc csv: 5 new columns at the end" bash -c "head -1 '$EC' | grep -q ',\"account_name\",\"exception\",\"exception_reason\",\"exception_expires\",\"exception_flag\",\"actual_status\"\$'"
+chk "exc csv (default short): ends with the 6 exception columns" bash -c "head -1 '$OUT/exc_short.out' | grep -q ',\"warnings\",\"exception\",\"exception_reason\",\"exception_start_date\",\"exception_expires\",\"exception_flag\",\"actual_status\"\$'"
+chk "exc csv: 6 new columns at the end" bash -c "head -1 '$EC' | grep -q ',\"account_name\",\"exception\",\"exception_reason\",\"exception_start_date\",\"exception_expires\",\"exception_flag\",\"actual_status\"\$'"
 chk "exc csv: status COMPLIANT (EXCEPTION) on 3 rows" test "$(grep -c '"COMPLIANT (EXCEPTION)"' "$EC")" -eq 3
-chk "exc csv: expired row + formula guard" grep -q '"expired","'"'"'=DR rebuild","2026-10-02","exception expired","NON-COMPLIANT"$' "$EC"
+chk "exc csv: expired row + formula guard" grep -q '"expired","'"'"'=DR rebuild","","2026-10-02","exception expired","NON-COMPLIANT"$' "$EC"
 chk "exc csv: counted_in_compliance_pct yes for excepted rows" python3 -c 'import csv,sys; r=[x for x in csv.DictReader(open(sys.argv[1],encoding="utf-8-sig")) if x["exception"]=="yes"]; assert len(r)==3 and all(x["counted_in_compliance_pct"]=="yes" for x in r)' "$EC"
 ET="$(ls "$EX"/on/*.txt)"
 chk "exc text: summary + Exceptions section" bash -c "grep -q 'compliant 6 (incl. 3 exceptions), non-compliant 2' '$ET' && grep -q '^Exceptions: 3 applied (counted as compliant); expiring soon or no longer needed: 2; expired: 1' '$ET' && grep -q 'line 7: 111111111111 gone-db matched no server' '$ET' && grep -q 'COMPLIANT (EXCEPTION)' '$ET'"
@@ -674,8 +674,8 @@ else echo "  skip exceptions browser check (node + puppeteer-core on NODE_PATH +
 export RDS_BCR_EXC_NOW="$FAKE_NOW"
 XT="$OUT/xtypes"; mkdir -p "$XT"
 cat >"$XT/types.conf" <<'CONF'
-111111111111 | crm-pg             | monthly | 2027-03-31 | Monthly plan not set up yet (CHG-3101)
-111111111111 | payments-aurora-pg | monthly | 2027-03-31 | Monthly copies pending vendor change (CHG-3110)
+111111111111 | crm-pg             | monthly | 2027-03-31 | 2027-03-31 | Monthly plan not set up yet (CHG-3101)
+111111111111 | payments-aurora-pg | monthly | 2027-03-31 | 2027-03-31 | Monthly copies pending vendor change (CHG-3110)
 111111111111 | legacy-mysql       | all     | 2027-03-31 | Decommission in Q1 (CHG-1234)
 CONF
 xrun() { local name="$1" exp="$2"; shift 2; MOCK_EXTRA=exc_types t "$name" "$exp" fleet -P prod -A "$@"; }
@@ -688,12 +688,12 @@ xrow legacy-mysql '.status == "COMPLIANT" and .exception == "yes" and .exception
 jqt xt_json '.totals | .non_compliant == 5 and .exceptions.applied == 2 and .compliance.pct == 55' "$XJ"
 xrun xt_fail5 5 -F json --fail-on-noncompliant --exceptions "$XT/types.conf"
 # legacy spellings and comma lists: weekly,monthly covers inventory-mysql (weekly + monthly failing); patch,monthly = monthly
-printf '111111111111 | inventory-mysql | weekly,monthly | 2027-03-31 | r\n111111111111 | payments-aurora-pg | patch,monthly | 2027-03-31 | r\n111111111111 | legacy-mysql | patch,backup | 2027-03-31 | r\n111111111111 | crm-pg | backup | 2027-03-31 | r\n' >"$XT/combo.conf"
+printf '111111111111 | inventory-mysql | weekly,monthly | 2027-03-31 | 2027-03-31 | r\n111111111111 | payments-aurora-pg | patch,monthly | 2027-03-31 | 2027-03-31 | r\n111111111111 | legacy-mysql | patch,backup | 2027-03-31 | r\n111111111111 | crm-pg | backup | 2027-03-31 | r\n' >"$XT/combo.conf"
 xrun xt_combo 0 -F json --exceptions "$XT/combo.conf"
 for i in inventory-mysql payments-aurora-pg legacy-mysql crm-pg; do jq -e --arg i "$i" '.rows[] | select(.identifier == $i) | .exception == "yes" and .status == "COMPLIANT"' "$OUT/xt_combo.out" >/dev/null && ok "xtypes combo $i excused" || bad "xtypes combo $i excused"; done
 jq -e '.rows[] | select(.identifier == "inventory-mysql") | .exception_covers == "weekly + monthly only"' "$OUT/xt_combo.out" >/dev/null && ok "xtypes covers: weekly + monthly only" || bad "xtypes covers: weekly + monthly only"
 # a typed exception does not excuse a weekly failure it does not cover
-printf '111111111111 | inventory-mysql | monthly | 2027-03-31 | r\n' >"$XT/inv.conf"
+printf '111111111111 | inventory-mysql | monthly | 2027-03-31 | 2027-03-31 | r\n' >"$XT/inv.conf"
 xrun xt_inv 0 -F json --exceptions "$XT/inv.conf"
 jq -e '.rows[] | select(.identifier == "inventory-mysql") | .exception == "partial" and .status == "NON-COMPLIANT"' "$OUT/xt_inv.out" >/dev/null && ok "xtypes: monthly-only exception, weekly failing -> not excused" || bad "xtypes: monthly-only exception, weekly failing -> not excused"
 # a typed exception never excuses UNKNOWN
@@ -706,15 +706,15 @@ xrun xt_html 0 -F html -o "$XT/html" --exceptions "$XT/types.conf"
 XH="$(ls "$XT"/html/*.html | head -1)"
 chk "xtypes html: covers in page data" bash -c 'python3 "$1" "$2" | jq -e "[.rows[] | select(.exception_covers == \"monthly only\") | .identifier] | sort == [\"crm-pg\", \"payments-aurora-pg\"]" >/dev/null' _ "$HERE/page_data.py" "$XH"
 xrun xt_txt 0 -F txt -o '' --exceptions "$XT/types.conf"
-has xt_txt out 'crm-pg until 2027-03-31, covers monthly only, actual NON-COMPLIANT, NOT EXCUSED \(failing backup not covered\)'
+has xt_txt out 'crm-pg until 2027-03-31, covers monthly only \(before 2027-03-31\), actual NON-COMPLIANT, NOT EXCUSED \(failing backup not covered\)'
 has xt_txt out 'legacy-mysql until 2027-03-31, covers all backups, actual NON-COMPLIANT'
 # validation of the new values
 xbad xt_bad_type 'scope must be' '111111111111 | db1 | hourly | 2027-01-01 | r'
-xbad xt_dup_type "scope lists 'monthly' twice" '111111111111 | db1 | monthly,monthly | 2027-01-01 | r'
-xbad xt_dup_all "scope lists 'backup' twice" '111111111111 | db1 | all,all | 2027-01-01 | r'
-xbad xt_dup_legacy 'duplicate entry for 111111111111 GOOD-db \(backup\), already on line 2' '111111111111 | GOOD-db | monthly | 2027-01-01 | r'
-xbad xt_dup_types 'duplicate entry for 111111111111 good-db \(backup\), already on line 2' '111111111111 | good-db | weekly | 2027-01-01 | r'
-printf '111111111111 | db1 | weekly, monthly | 2027-01-01 | spaces ok\n' >"$XT/spaces.conf"
+xbad xt_dup_type "scope lists 'monthly' twice" '111111111111 | db1 | monthly,monthly | 2027-01-01 | 2027-01-01 | r'
+xbad xt_dup_all "scope lists 'backup' twice" '111111111111 | db1 | all,all | 2027-01-01 | 2027-01-01 | r'
+xbad xt_dup_legacy 'duplicate entry for 111111111111 GOOD-db \(backup\), already on line 2' '111111111111 | GOOD-db | monthly | 2027-01-01 | 2027-01-01 | r'
+xbad xt_dup_types 'duplicate entry for 111111111111 good-db \(backup\), already on line 2' '111111111111 | good-db | weekly | 2027-01-01 | 2027-01-01 | r'
+printf '111111111111 | db1 | weekly, monthly | 2027-01-01 | 2027-01-01 | spaces ok\n' >"$XT/spaces.conf"
 t xt_spaces 0 fleet -P prod -r us-east-1 -F json --exceptions "$XT/spaces.conf"
 unset RDS_BCR_EXC_NOW
 
@@ -1417,11 +1417,11 @@ echo "== exceptions and DUE: all-only rule - only an active exception covering a
 DX="$OUT/due_exc"; mkdir -p "$DX"
 DX_FN="$(/bin/date -u -d '2026-12-06 06:00:00' +%s)"
 printf '111111111111 | dueboth-pg | all | 2027-03-31 | all covered\n' >"$DX/all.conf"
-printf '111111111111 | dueboth-pg | weekly | 2027-03-31 | weekly only\n' >"$DX/weekly.conf"
-printf '111111111111 | dueboth-pg | monthly | 2027-03-31 | monthly only\n' >"$DX/monthly.conf"
-printf '111111111111 | dueboth-pg | daily | 2027-03-31 | daily only\n111111111111 | dueweekly-pg | daily | 2027-03-31 | daily only\n' >"$DX/daily.conf"
+printf '111111111111 | dueboth-pg | weekly | 2026-12-01 | 2027-03-31 | weekly only\n' >"$DX/weekly.conf"
+printf '111111111111 | dueboth-pg | monthly | 2026-12-01 | 2027-03-31 | monthly only\n' >"$DX/monthly.conf"
+printf '111111111111 | dueboth-pg | daily | 2026-12-01 | 2027-03-31 | daily only\n111111111111 | dueweekly-pg | daily | 2026-12-01 | 2027-03-31 | daily only\n' >"$DX/daily.conf"
 printf '111111111111 | dueboth-pg | all | 2026-12-01 | expired\n' >"$DX/expired.conf"
-printf '111111111111 | dueboth-pg | weekly,monthly | 2027-03-31 | weekly and monthly\n' >"$DX/wm.conf"
+printf '111111111111 | dueboth-pg | weekly,monthly | 2026-12-01 | 2027-03-31 | weekly and monthly\n' >"$DX/wm.conf"
 # dx NAME CONF [extra args]: e-mail captured with sendmail; writes $DX/NAME.plain / .html (the e-mail parts) and the reports in $DX/NAME/
 dx() { local name="$1" conf="$2"; shift 2; rm -rf "$DX/$name"; mkdir -p "$DX/$name"
        PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$DX/$name.cap" FAKE_NOW="$DX_FN" MOCK_NOW="$DX_FN" MOCK_SCENARIO=fleet MOCK_EXTRA=due_exc \
@@ -1521,9 +1521,9 @@ dxo() { local name="$1" conf="$2"; rm -f "$DX/$name.cap".*
        PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$DX/$name.cap" FAKE_NOW="$DX_FN" MOCK_NOW="$DX_FN" MOCK_SCENARIO=fleet MOCK_EXTRA=due_rules \
          t "dxo_$name" 0 fleet -P prod -r us-east-1 -i dec11-noweekly-pg -F json -o "$DX/$name" --tolerance-days 2 "${A2[@]}" --alert-on noncompliant ${conf:+--exceptions "$conf"} >/dev/null; }
 printf '111111111111 | dec11-noweekly-pg | all | 2027-03-31 | all covered\n' >"$DX/o_all.conf"
-printf '111111111111 | dec11-noweekly-pg | weekly | 2027-03-31 | weekly only\n' >"$DX/o_weekly.conf"
-printf '111111111111 | dec11-noweekly-pg | monthly | 2027-03-31 | monthly only\n' >"$DX/o_monthly.conf"
-printf '111111111111 | dec11-noweekly-pg | daily | 2027-03-31 | daily only\n' >"$DX/o_daily.conf"
+printf '111111111111 | dec11-noweekly-pg | weekly | 2026-12-01 | 2027-03-31 | weekly only\n' >"$DX/o_weekly.conf"
+printf '111111111111 | dec11-noweekly-pg | monthly | 2026-12-01 | 2027-03-31 | monthly only\n' >"$DX/o_monthly.conf"
+printf '111111111111 | dec11-noweekly-pg | daily | 2026-12-01 | 2027-03-31 | daily only\n' >"$DX/o_daily.conf"
 printf '111111111111 | dec11-noweekly-pg | all | 2026-12-01 | expired\n' >"$DX/o_expired.conf"
 dxo none ""
 chk "due exc alert-on-due: no exception -> due-only e-mail sent with subject DUE ... 1 due" bash -c "grep -q 'E-mail: sending because servers are due' '$OUT/dxo_none.err' && grep -q '^Subject: \[rds_backup_compliance\] DUE: 0 non-compliant of 1, 100% compliant, 1 due' '$DX/none.cap.body'"
@@ -1540,7 +1540,7 @@ python3 "$HERE/check_alert_mime.py" b64 "$OUT/em_sm.cap.body" && ok "base64: sen
 python3 "$HERE/check_alert_mime.py" b64 "$OUT/em_test.cap.body" && ok "base64: --alert-test HTML part is base64" || bad "base64: --alert-test HTML part is base64"
 # a long exception reason makes one HTML line longer than 1200 chars (the case where an SMTP relay used to split </tr> into < /tr>)
 B64L="$OUT/b64long"; mkdir -p "$B64L"
-printf '111111111111 | dueboth-pg | weekly,monthly | 2027-03-31 | %s\n' "$(printf 'old monthly gap excused %.0s' {1..60})" >"$B64L/long.conf"
+printf '111111111111 | dueboth-pg | weekly,monthly | 2026-12-01 | 2027-03-31 | %s\n' "$(printf 'old monthly gap excused %.0s' {1..60})" >"$B64L/long.conf"
 PATH="$FM/sendmail:$HERE/mock:$DATE_SHIM:/usr/bin:/bin" MAIL_CAPTURE="$B64L/long.cap" FAKE_NOW="$DX_FN" MOCK_NOW="$DX_FN" MOCK_SCENARIO=fleet MOCK_EXTRA=due_exc \
   t b64long 0 fleet -P prod -r us-east-1 -F json -o "$B64L/o" --tolerance-days 2 "${A2[@]}" --alert-on always --exceptions "$B64L/long.conf" >/dev/null
 python3 "$HERE/check_alert_mime.py" b64 "$B64L/long.cap.body" && ok "base64: long-row e-mail HTML part is base64, lines <= 76" || bad "base64: long-row e-mail HTML part is base64, lines <= 76"
@@ -1552,6 +1552,77 @@ h = [p.get_content() for p in m.walk() if p.get_content_type() == 'text/html'][0
 assert max(len(l) for l in h.splitlines()) > 1200, max(len(l) for l in h.splitlines())
 assert '< /tr>' not in h and h.rstrip().endswith('</html>') and 'exception</span>' in h
 "
+
+echo "== exception start_date: 6-column compliance_exceptions.conf (start_date before expires)"
+SD="$OUT/startdate"; mkdir -p "$SD"
+printf '111111111111 | legacy-mysql | backup | 2027-03-31 | Decom | ticket A|B\n111111111111 | a-pg | weekly,monthly | 2026-12-21 | 2027-12-31 | Onboarded | x|y\n111111111111 | b-pg | all |  | 2027-03-31 | Decom\n111111111111 | c-pg | all | 2026-12-21 | 2027-03-31 | from date\n111111111111 | d-pg | all | 2027-03-31 | reason | 2026-01-01\n' >"$SD/ok.conf"
+t sd_cc 0 fleet --check-config --exceptions "$SD/ok.conf"
+chk "start_date: --check-config shows start_date and keeps | inside reason (5- and 6-column lines)" bash -c "grep -q 'a-pg scope=backup (weekly,monthly) start_date 2026-12-21 expires 2027-12-31 - Onboarded | x|y' '$OUT/sd_cc.out' && grep -q 'legacy-mysql scope=backup expires 2027-03-31 - Decom | ticket A|B' '$OUT/sd_cc.out' && grep -q 'b-pg scope=backup expires 2027-03-31 - Decom' '$OUT/sd_cc.out' && grep -q 'c-pg scope=backup start_date 2026-12-21 expires 2027-03-31 - from date' '$OUT/sd_cc.out' && grep -q 'd-pg scope=backup expires 2027-03-31 - reason | 2026-01-01' '$OUT/sd_cc.out'"
+xbad sd_typed_nostart 'typed backup exceptions \(scope .monthly.\) require start_date' '111111111111 | db1 | monthly | 2027-01-01 | r'
+xbad sd_typed_empty 'require start_date' '111111111111 | db1 | weekly |  | 2027-01-01 | r'
+xbad sd_bad_start 'start_date .2026-02-30. is not a valid date' '111111111111 | db1 | weekly | 2026-02-30 | 2027-01-01 | r'
+xbad sd_bad_start2 'start_date must be a date YYYY-MM-DD' '111111111111 | db1 | weekly | soon | 2027-01-01 | r'
+xbad sd_after 'start_date .2027-04-01. is after expires .2027-03-31.' '111111111111 | db1 | weekly | 2027-04-01 | 2027-03-31 | r'
+xbad sd_bad_exp 'expires .2027-99-99. is not a valid date' '111111111111 | db1 | weekly | 2026-12-21 | 2027-99-99 | r'
+xbad sd_bad_exp2 'expires must be a date YYYY-MM-DD \(got .oops.\)' '111111111111 | db1 | weekly | 2026-12-21 | oops | r'
+xbad sd_bad_exp_all 'expires must be a date YYYY-MM-DD \(got .oops.\)' '111111111111 | db1 | all |  | oops | r'
+xbad sd_bad_start_all 'start_date .2026-13-01. is not a valid date' '111111111111 | db1 | all | 2026-13-01 | 2027-03-31 | r'
+xbad sd_all_after 'start_date .2027-04-01. is after expires .2027-03-31.' '111111111111 | db1 | all | 2027-04-01 | 2027-03-31 | r'
+printf '111111111111 | db1 | weekly | 2027-01-01 | 2027-01-01 | same day ok\r\n' >"$SD/crlf.conf"
+t sd_crlf 0 fleet --check-config --exceptions "$SD/crlf.conf"
+chk "start_date: start_date = expires accepted, CRLF line ok" grep -q 'db1 scope=backup (weekly) start_date 2027-01-01 expires 2027-01-01 - same day ok' "$OUT/sd_crlf.out"
+
+sd_run() { local name="$1" clk="$2" ex="$3" conf="$4"; shift 4; local fn; fn="$(/bin/date -u -d "$clk" +%s)"
+           FAKE_NOW="$fn" MOCK_NOW="$fn" MOCK_EXTRA="$ex" RDS_BCR_EXC_NOW="$fn" t "$name" 0 fleet -P prod -r us-east-1 -F json --exceptions "$conf" "$@"; }
+sdrow() { jq -e --arg i "$2" ".rows[] | select(.identifier == \$i) | $3" "$OUT/$1.out" >/dev/null 2>&1 && ok "start_date $1 $2: $3" || bad "start_date $1 $2: $3 (got $(jq -c --arg i "$2" '.rows[] | select(.identifier == $i) | {status, actual_status, exception, exception_start_date, exception_flag, gaps, w: [.weekly.have, .weekly.need], m: [.monthly.have, .monthly.need], lw: .latest_weekly.st, lm: .latest_monthly.st}' "$OUT/$1.out"))"; }
+sd_txt() { local name="$1" clk="$2" ex="$3" conf="$4"; local fn; fn="$(/bin/date -u -d "$clk" +%s)"
+           FAKE_NOW="$fn" MOCK_NOW="$fn" MOCK_EXTRA="$ex" RDS_BCR_EXC_NOW="$fn" t "$name" 0 fleet -P prod -r us-east-1 -F txt -o '' --exceptions "$conf"; }
+# payments-aurora-pg: monthly failing (0/12). Monday 21 Dec 2026: start_date today -> nothing monthly owed yet
+printf '111111111111 | payments-aurora-pg | monthly | 2026-12-21 | 2027-12-31 | Missed monthly backups before Dec 21\n' >"$SD/pay.conf"
+sd_run sd_dec21 '2026-12-21 06:00:00' exc_types "$SD/pay.conf"
+sdrow sd_dec21 payments-aurora-pg '.status == "COMPLIANT" and .exception == "yes" and .actual_status == "NON-COMPLIANT" and .exception_start_date == "2026-12-21" and .monthly.need == 0'
+sd_run sd_dec21c '2026-12-21 06:00:00' exc_types "$SD/pay.conf" --check-mode counts
+sdrow sd_dec21c payments-aurora-pg '.status == "COMPLIANT" and .exception == "yes" and .monthly.need == 0'
+# Tuesday 05 Jan 2027: the Sun 03 Jan 2027 monthly day closed (tolerance-days=1, so still DUE on Mon 04 Jan); missed -> NON-COMPLIANT, partial
+sd_run sd_jan04 '2027-01-05 12:00:00' exc_types "$SD/pay.conf"
+sdrow sd_jan04 payments-aurora-pg '.status == "NON-COMPLIANT" and .exception == "partial" and .actual_status == "NON-COMPLIANT" and .monthly.need == 1 and .monthly.have == 0 and (.gaps | test("monthly 0/1"))'
+# counts mode counts only closed months, so the missed Jan 2027 monthly counts from 01 Feb 2027
+sd_run sd_jan04c '2027-01-05 12:00:00' exc_types "$SD/pay.conf" --check-mode counts
+sdrow sd_jan04c payments-aurora-pg '.status == "COMPLIANT" and .exception == "yes" and .monthly.need == 0 and .latest_monthly.st == "MISSED"'
+sd_run sd_feb01c '2027-02-01 12:00:00' exc_types "$SD/pay.conf" --check-mode counts
+sdrow sd_feb01c payments-aurora-pg '.status == "NON-COMPLIANT" and .exception == "partial" and .monthly.need == 1 and .monthly.have == 0'
+sd_txt sd_jan04_txt '2027-01-05 12:00:00' exc_types "$SD/pay.conf"
+has sd_jan04_txt out 'payments-aurora-pg until 2027-12-31, covers monthly only \(before 2026-12-21\), actual NON-COMPLIANT, NOT EXCUSED \(missed backup after 2026-12-21\)'
+fn="$(/bin/date -u -d '2027-01-05 12:00:00' +%s)"
+FAKE_NOW="$fn" MOCK_NOW="$fn" RDS_BCR_EXC_NOW="$fn" MOCK_EXTRA=exc_types t sd_jan04_csv 0 fleet -P prod -r us-east-1 -F csv --exceptions "$SD/pay.conf"
+chk "start_date csv: payments-aurora-pg NON-COMPLIANT, partial, exception_start_date 2026-12-21" python3 -c 'import csv,sys; r=[x for x in csv.DictReader(open(sys.argv[1],encoding="utf-8-sig")) if x["identifier"]=="payments-aurora-pg"][0]; assert r["status"]=="NON-COMPLIANT" and r["exception"]=="partial" and r["exception_start_date"]=="2026-12-21", r' "$OUT/sd_jan04_csv.out"
+mkdir -p "$SD/html"
+FAKE_NOW="$fn" MOCK_NOW="$fn" RDS_BCR_EXC_NOW="$fn" MOCK_EXTRA=exc_types t sd_jan04_html 0 fleet -P prod -r us-east-1 -F html -o "$SD/html" --exceptions "$SD/pay.conf"
+chk "start_date html: page data has exception_start_date" bash -c 'python3 "$1" "$2" | jq -e ".rows[] | select(.identifier == \"payments-aurora-pg\") | .exception_start_date == \"2026-12-21\" and .exception == \"partial\"" >/dev/null' _ "$HERE/page_data.py" "$(ls "$SD"/html/*.html | head -1)"
+PATH="$FM/sendmail:$PATH" MAIL_CAPTURE="$SD/jan04.cap" FAKE_NOW="$fn" MOCK_NOW="$fn" RDS_BCR_EXC_NOW="$fn" MOCK_EXTRA=exc_types \
+  t sd_jan04_mail 0 fleet -P prod -r us-east-1 -F json -o "$SD/mail" --alert-on always "${A2[@]}" --exceptions "$SD/pay.conf" >/dev/null
+python3 -c '
+import email, sys
+from email import policy
+m = email.message_from_file(open(sys.argv[1]), policy=policy.default)
+open(sys.argv[2], "w").write("\n".join(p.get_content() for p in m.walk() if p.get_content_type() in ("text/html", "text/plain")))' "$SD/jan04.cap.body" "$SD/jan04.dec" 2>/dev/null
+chk "start_date e-mail: red NOT EXCUSED (missed backup after 2026-12-21) badge and covers monthly only (before 2026-12-21)" bash -c "grep -q 'NOT EXCUSED (missed backup after 2026-12-21)' '$SD/jan04.dec' && grep -q 'covers monthly only (before 2026-12-21)' '$SD/jan04.dec'"
+# saved on the same day as the live run above (05 Jan 2027), so --merge sees the same backups
+FAKE_NOW="$fn" MOCK_NOW="$fn" MOCK_SCENARIO=fleet MOCK_EXTRA=exc_types "$SCRIPT" --config "$BASECONF" -P prod -r us-east-1 --save-data "$SD/sd.json" -F json -o "$SD/sdo" >/dev/null 2>&1
+MOCK_NOW="$(date -u +%s)"; export MOCK_NOW
+FAKE_NOW="$fn" MOCK_NOW="$fn" RDS_BCR_EXC_NOW="$fn" t sd_merge 0 fleet --merge "$SD/sd.json" -F json --exceptions "$SD/pay.conf"
+chk "start_date merge: same result as a live run" bash -c "diff <(jq -S '[.rows[] | {identifier, status, exception, exception_start_date, gaps}]' '$OUT/sd_merge.out') <(jq -S '[.rows[] | {identifier, status, exception, exception_start_date, gaps}]' '$OUT/sd_jan04.out')"
+# uncovered type: weekly exception with start_date, monthly failing -> NOT EXCUSED (failing backup not covered)
+printf '111111111111 | inventory-mysql | weekly | 2026-11-01 | 2027-12-31 | weekly history\n' >"$SD/inv.conf"
+sd_run sd_inv '2026-12-21 06:00:00' exc_types "$SD/inv.conf"
+sdrow sd_inv inventory-mysql '.status == "NON-COMPLIANT" and .exception == "partial"'
+sd_txt sd_inv_txt '2026-12-21 06:00:00' exc_types "$SD/inv.conf"
+has sd_inv_txt out 'inventory-mysql until 2027-12-31, covers weekly only \(before 2026-11-01\), actual NON-COMPLIANT, NOT EXCUSED \(failing backup not covered\)'
+# DUE after start_date: Sunday 06 Dec 2026, dueboth-pg weekly + monthly DUE, start_date 01 Dec 2026 -> still listed with the exception tag
+printf '111111111111 | dueboth-pg | weekly,monthly | 2026-12-01 | 2027-12-31 | onboarded\n' >"$SD/due.conf"
+dx sd_due "$SD/due.conf"
+chk "start_date due: dueboth-pg listed in DUE SERVERS with the exception tag" test "$(dx_tags sd_due)" == dueboth-pg
+chk "start_date due: dueboth-pg COMPLIANT (exception) while DUE" bash -c "jq -e '.rows[] | select(.identifier == \"dueboth-pg\") | .exception == \"yes\" and .status == \"COMPLIANT\" and .exception_start_date == \"2026-12-01\"' '$DX/sd_due/'rds_backup_compliance_*[0-9].json >/dev/null"
 
 AFTER="$(cd "$HERE/.." && find . -path ./.git -prune -o -print | sort)"
 chk "nothing written into the repo" test "$BEFORE" == "$AFTER"
