@@ -4,7 +4,7 @@ Notes for coding agents (and people) changing this repository. Owner: Manideep G
 
 ## What this repo is
 
-`rds_backup_compliance_report.sh` (currently v1.15.2) checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for (daily automated, weekly / monthly / yearly AWS Backup points) and writes a report in HTML, CSV, text or JSON, plus an optional summary e-mail.
+`rds_backup_compliance_report.sh` (currently v1.16.0) checks whether Aurora clusters and standalone RDS instances keep the backups the policy asks for (daily automated, weekly / monthly / yearly AWS Backup points) and writes a report in HTML, CSV, text or JSON, plus an optional summary e-mail.
 
 - **Read-only.** It only makes read-only AWS CLI calls. It never connects to a database and never changes anything in AWS.
 - Bash 4.4+, `jq` and AWS CLI v2. Meant for AWS CloudShell / a Linux jump box; `--merge` also works offline.
