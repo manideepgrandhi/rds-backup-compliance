@@ -34,9 +34,12 @@ ok()  { PASS=$((PASS + 1)); printf '  ok   %s\n' "$1"; }
 # BASECONF: the shipped conf with the v1.7.0 behaviour for scope / output (no all-regions, text to the screen, no log,
 # no manual audit, no retention, no exempt engines, no account names), so every older test keeps its meaning.
 # Every run passes --config "$BASECONF" first; a test's own --config (given later) wins.
+# The test baseline keeps alert-on=noncompliant and weekly=auto (the shipped defaults are now always and 4),
+# so the older e-mail and weekly-count tests keep their meaning; the shipped values are checked separately.
 BASECONF="$OUT/base.conf"
 sed -E 's/^all-regions=.*/all-regions=no/; s/^format=.*/format=text/; s/^output-dir=.*/output-dir=/; s/^log-file=.*/log-file=/;
         s/^manual-older-than=.*/manual-older-than=/; s/^keep-reports=.*/keep-reports=0/; s/^replica-exempt-engines=.*/replica-exempt-engines=/;
+        s/^alert-on=.*/alert-on=noncompliant/; s/^weekly=.*/weekly=auto/;
         /^[0-9]{12} *=/d' "$SHIPPED" >"$BASECONF"
 # mkconf FILE [crlf] LINE...: a complete settings file = BASECONF with each LINE (key=value in any key spelling, a
 # comment, or an account line) replacing the base line of the same setting; crlf writes Windows line ends.
@@ -97,7 +100,8 @@ echo "== fleet (prod, two regions)"
 t fleet 0 fleet -P prod -r us-east-1,us-west-2 -F json
 # the shipped conf itself (as --config): with the scope / output values overridden on the CLI, results match the base
 ( cd "$OUT" && t shipped 0 fleet -P prod -r us-east-1,us-west-2 -F json -o '' -l '' --manual-older-than '' --replica-exempt-engines '' --config "$SHIPPED" )
-chk "shipped conf: same thresholds and statuses as the v1.7.0 defaults" bash -c "diff <(jq -S '{thresholds,totals,rows:[.rows[]|{identifier,status}]}' '$OUT/fleet.out') <(jq -S '{thresholds,totals,rows:[.rows[]|{identifier,status}]}' '$OUT/shipped.out')"
+chk "shipped conf: weekly=4 in the thresholds" jq -e '.thresholds.weekly == 4' "$OUT/shipped.out"
+chk "shipped conf: same thresholds (except weekly) and statuses as the v1.7.0 defaults" bash -c "diff <(jq -S '{thresholds:(.thresholds|del(.weekly)),totals,rows:[.rows[]|{identifier,status}]}' '$OUT/fleet.out') <(jq -S '{thresholds:(.thresholds|del(.weekly)),totals,rows:[.rows[]|{identifier,status}]}' '$OUT/shipped.out')"
 jqt shipped '.accounts[0].name == "prod-payments"' "$OUT/shipped.out"
 rowt fleet orders-aurora-pg15 '.status == "COMPLIANT" and .global_role == "primary" and .global_cluster == "orders-global"'
 rowt fleet orders-aurora-pg15 '.daily.have == 7 and .weekly.have == .weekly.need and (.weekly.need | . == 4 or . == 5) and .monthly.have == 12 and .monthly.need == 12 and .yearly.st == "OFF"'
@@ -778,7 +782,7 @@ REQ="$(sed -n '/^readonly -a REQUIRED_KEYS=(/,/)$/p' "$SCRIPT" | sed 's/.*(//; s
 # alert-on-due (optional, counts as yes when missing) is in the shipped conf but not required
 chk "shipped conf: keys are exactly the script's REQUIRED_KEYS plus the optional alert-on-due ($(wc -l <<<"$REQ") + 1 keys)" test "$(grep -E '^[a-z-]+=' "$SHIPPED" | cut -d= -f1 | sort)" == "$(printf '%s\nalert-on-due\n' "$REQ" | sort)"
 chk "shipped conf: headings in the agreed order" test "$(grep -oE '^## =+ [A-Z][^=]+' "$SHIPPED" | sed -E 's/^## =+ //; s/ +$//' | paste -sd'|')" == "Accounts and regions|Schedule|Output|Snapshot audit|Report retention|Email|Account names (display only)|Advanced (rarely changed)"
-chk "shipped conf: main values as agreed" bash -c "for kv in profile= all-regions=no daily=7 daily-max-age=26 weekly-weekday=sat weekly-retention-days=30 monthly-rule=first-sun monthly=12 monthly-retention-days=365 'replica-exempt-engines=oracle-*,aurora-*' format=html,csv output-dir=./reports tz=Asia/Kolkata non-compliant-only=no log-file=./reports/run.log manual-older-than=90 snapshot-price-per-gb=0.021 keep-reports=30 alert-email= alert-on=noncompliant attach-html=yes attach-csv=yes attach-prefix=backup_compliance weekly-window-days= daily-retention-days=; do grep -qxF \"\$kv\" '$SHIPPED' || { echo \"missing \$kv\"; exit 1; }; done"
+chk "shipped conf: main values as agreed" bash -c "for kv in profile= all-regions=no daily=7 daily-max-age=26 weekly-weekday=sat weekly-retention-days=30 monthly-rule=first-sun monthly=12 monthly-retention-days=365 'replica-exempt-engines=oracle-*,aurora-*' format=html,csv output-dir=./reports tz=Asia/Kolkata non-compliant-only=no log-file=./reports/run.log manual-older-than=90 snapshot-price-per-gb=0.021 keep-reports=30 alert-email= attach-html=yes attach-csv=yes attach-prefix=backup_compliance alert-on=always weekly=4 weekly-window-days= daily-retention-days=; do grep -qxF \"\$kv\" '$SHIPPED' || { echo \"missing \$kv\"; exit 1; }; done"
 chk "shipped conf: only fake account numbers" bash -c "! grep -E '^[0-9]{12} ' '$SHIPPED' | grep -vqE '^(111111111111|222222222222|333333333333) '"
 chk "repo: the .example file is gone and the conf is not git-ignored" bash -c "[[ ! -e '$HERE/../rds_backup_compliance_report.conf.example' ]] && ! git -C '$HERE/..' check-ignore -q rds_backup_compliance_report.conf 2>/dev/null"
 chk "repo: compliance_exceptions.conf is tracked (not git-ignored) and the .example is gone" bash -c "[[ ! -e '$HERE/../compliance_exceptions.conf.example' ]] && ! git -C '$HERE/..' check-ignore -q compliance_exceptions.conf 2>/dev/null"
@@ -795,7 +799,7 @@ has cc_ship out '^Exceptions: none \(file has no active entries\)$'
 chk "check-config writes nothing (no ./reports, no run.log)" test ! -e "$AC/reports"
 chk "check-config lists every required key once" test "$(grep -cE '^  [a-z-]+ ' "$OUT/cc_ship.out" | tr -d ' ')" -ge "$(wc -l <<<"$REQ")"
 act cc_cli 0 --check-config --daily 9 -P prod --alert-email dba@example.com
-has cc_cli out '^  daily +9 +CLI$'; has cc_cli out '^  profile +prod +CLI$'; has cc_cli out '^E-mail: to dba@example.com when NON-COMPLIANT or AWS errors$'
+has cc_cli out '^  daily +9 +CLI$'; has cc_cli out '^  profile +prod +CLI$'; has cc_cli out '^E-mail: to dba@example.com when every run$'   # shipped alert-on=always
 if ! command -v mail mailx sendmail >/dev/null 2>&1 && [[ ! -x /usr/sbin/sendmail ]]; then has cc_cli out 'mail command: none found'; fi
 chk "check-config: zero AWS calls" test "$(ncalls)" -eq 0
 chk "check-config: works without the aws CLI" bash -c "PATH='$(dirname "$(command -v jq)")':/usr/bin:/bin; command -v aws >/dev/null 2>&1 && exit 0; '$ACS' --check-config >/dev/null 2>&1"
@@ -816,7 +820,7 @@ act partial2 1 -P prod --config "$AC/nodaily.conf"; hasnt partial2 err 'No such 
 { cat "$SHIPPED"; echo 'daily=8'; } >"$ACF"; act dupkey 1 --check-config; has dupkey err 'conf:[0-9]+: .daily. is set twice \(also on line [0-9]+\); keep one line$'
 { cat "$SHIPPED"; echo 'DAILY_MAX_AGE = 20'; } >"$ACF"; act dupkey2 1 --check-config; has dupkey2 err '.daily-max-age. is set twice'
 { cat "$SHIPPED"; echo '111111111111 = again'; } >"$ACF"; act dupacct 1 --check-config; has dupacct err 'account 111111111111 is listed twice'
-sed 's/^weekly=auto$/weekly=x/' "$SHIPPED" >"$ACF"; act badval 1 --check-config; has badval err 'Config .*autoconf/rds_backup_compliance_report\.conf:[0-9]+: --weekly must be a whole number'
+sed 's/^weekly=4$/weekly=x/' "$SHIPPED" >"$ACF"; act badval 1 --check-config; has badval err 'Config .*autoconf/rds_backup_compliance_report\.conf:[0-9]+: --weekly must be a whole number'
 { cat "$SHIPPED"; echo 'bogus = 1'; } >"$ACF"; act badkey 1 --check-config; has badkey err 'Config .*\.conf:[0-9]+: unknown key .bogus.'
 sed 's/^all-regions=no$/all-regions=maybe/' "$SHIPPED" >"$ACF"; act badbool 1 --check-config; has badbool err '--all-regions must be yes or no'
 sed 's/^alert-email=$/alert-email=dba@example.com,bad address/' "$SHIPPED" >"$ACF"; act bademail 1 --check-config; has bademail err 'conf:[0-9]+: Invalid --alert-email address: bad'

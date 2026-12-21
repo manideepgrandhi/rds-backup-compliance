@@ -197,23 +197,23 @@ The script needs `mail`, `mailx` or `sendmail` on the machine. `sendmail` is pre
 sed -i 's/^alert-email=.*/alert-email=dba-team@example.com,oncall@example.com/; s/^alert-from=.*/alert-from=rds-reports@example.com/' rds_backup_compliance_report.conf
 ./rds_backup_compliance_report.sh --check-config | grep -E '^  alert-|^  attach-|^E-mail|mail command'
 ./rds_backup_compliance_report.sh --alert-test                       # test e-mail only, no AWS calls
-./rds_backup_compliance_report.sh                                    # alert-on=noncompliant: sent, 3 NON-COMPLIANT
-./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*'                     # all compliant: not sent
-./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*' --alert-on always   # sent anyway
+./rds_backup_compliance_report.sh                                    # alert-on=always (shipped): sent, 3 NON-COMPLIANT
+./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*'                     # all compliant: sent too (alert-on=always)
+./rds_backup_compliance_report.sh -P nonprod -r ap-south-1 -i 'hr-*' --alert-on noncompliant   # all compliant: not sent
 ```
 ```text
   alert-email                dba-team@example.com,oncall@example.com conf
   alert-from                 rds-reports@example.com        conf
-  alert-on                   noncompliant                   conf
-E-mail: to dba-team@example.com oncall@example.com when NON-COMPLIANT or AWS errors
+  alert-on                   always                         conf
+E-mail: to dba-team@example.com oncall@example.com when every run
   attach-html                yes                           conf
   attach-csv                 yes                           conf
   mail command: /home/dba/bin/sendmail (HTML body with a text fallback; attaches the HTML report and the compliance CSV)
 
 2026-11-18 08:12:44 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] TEST e-mail from jumpbox-01
 2026-11-18 08:12:45 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] NON-COMPLIANT: 3 non-compliant of 6, 50% compliant
-2026-11-18 08:12:46 [INFO] E-mail: not sent (alert-on=noncompliant and everything is compliant)
-2026-11-18 08:12:47 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] COMPLIANT: 0 non-compliant of 1, 100% compliant
+2026-11-18 08:12:46 [INFO] E-mail sent to dba-team@example.com oncall@example.com: [rds_backup_compliance] COMPLIANT: 0 non-compliant of 1, 100% compliant
+2026-11-18 08:12:47 [INFO] E-mail: not sent (alert-on=noncompliant and everything is compliant)
 ```
 The NON-COMPLIANT e-mail (plain-text fallback; the HTML body has the same facts in a table). With sendmail the HTML report and the compliance CSV are attached under short names from `attach-prefix`:
 ```text
@@ -265,8 +265,8 @@ NON-COMPLIANT servers (4)
 
 Due-only case: only `dec11-noweekly-pg` (COMPLIANT, latest weekly DUE), `alert-on=noncompliant`:
 ```bash
-./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com
-./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on-due no
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on noncompliant
+./rds_backup_compliance_report.sh -P prod -A --tolerance-days 2 -i dec11-noweekly-pg --alert-email dba-team@example.com --alert-on noncompliant --alert-on-due no
 ```
 ```text
 2026-12-14 06:00:00 [INFO] E-mail: sending because servers are due (alert-on-due=yes)
@@ -718,12 +718,12 @@ Every setting, as shipped. Only change values; keep every key. `alert-on-due` is
 | `keep-reports` | `30` | Delete this tool's reports older than N days from `output-dir`. 0 = keep all |
 | `alert-email` | empty | Who gets the summary e-mail (comma-separated). Empty = no e-mail |
 | `alert-from` | empty | From address. Empty = the mail system's default |
-| `alert-on` | `noncompliant` | `noncompliant` = only when a server is NON-COMPLIANT or an AWS call failed; `always` = after every run |
+| `alert-on` | `always` | `noncompliant` = only when a server is NON-COMPLIANT or an AWS call failed; `always` = after every run |
 | `alert-on-due` | `yes` | With `alert-on=noncompliant`, also send the e-mail when servers are due. `no` = do not |
 | `attach-html` / `attach-csv` | `yes` / `yes` | Attach the HTML report and the compliance CSV (sendmail only) |
 | `attach-prefix` | `backup_compliance` | Short attachment names: `NAME_YYYY-MM-DD.html` / `.csv` |
 | `exceptions` | empty | Exceptions file. Empty = `compliance_exceptions.conf` next to the script |
-| `weekly` | `auto` | `auto` = every weekly-weekday in the weekly window; N = the last N |
+| `weekly` | `4` | `auto` = every weekly-weekday in the weekly window; N = the last N |
 | `weekly-window-days` | empty | Weekly window in days. Empty = `weekly-retention-days` |
 | `weekly-days` / `monthly-days` | `25-40` / `300-400` | Retention ranges (days) that make a recovery point weekly / monthly |
 | `tolerance-days` | `1` | Days a backup may be early or late and still count for a scheduled day (0-3). Ignored when `check-mode=counts` |
